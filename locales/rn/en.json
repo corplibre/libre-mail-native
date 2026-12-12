@@ -1000,6 +1000,12 @@
       "use_password": "Sign in with a password instead",
       "username_label": "Email or username",
       "your_server": "your server"
+    },
+    "libre": {
+      "continue_desc": "Uses the Libre Corp account on this device. No password needed.",
+      "continue_title": "Continue as {email}",
+      "portal_desc": "Opens the Libre Corp portal to sign in once for all apps.",
+      "portal_title": "Sign in with Libre Corp"
     }
   },
   "notifications": {

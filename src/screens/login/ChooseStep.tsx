@@ -30,6 +30,9 @@ interface ChooseStepProps {
   onUseEmail: () => void;
   onUseKnownServer: (serverUrl: string) => void;
   onManualSetup: () => void;
+  /** Libre Corp device account: 'continue' = signed in at the portal, 'portal' = go sign in there. */
+  libre?: { mode: 'continue' | 'portal'; email?: string } | null;
+  onUseLibre?: () => void;
   notice?: { title: string; detail?: string } | null;
   disabled?: boolean;
 }
@@ -51,6 +54,8 @@ export default function ChooseStep({
   onUseEmail,
   onUseKnownServer,
   onManualSetup,
+  libre,
+  onUseLibre,
   notice,
   disabled = false,
 }: ChooseStepProps) {
@@ -132,6 +137,20 @@ export default function ChooseStep({
       ) : null}
 
       <View style={styles.options}>
+        {libre && onUseLibre ? (
+          <OptionTile
+            emphasis="primary"
+            title={libre.mode === 'continue'
+              ? t('login.libre.continue_title', 'Continue as {email}', { email: libre.email ?? 'Libre Corp' })
+              : t('login.libre.portal_title', 'Sign in with Libre Corp')}
+            description={libre.mode === 'continue'
+              ? t('login.libre.continue_desc', 'Uses the Libre Corp account on this device. No password needed.')
+              : t('login.libre.portal_desc', 'Opens the Libre Corp portal to sign in once for all apps.')}
+            renderIcon={(color, size) => <Server size={size} color={color} />}
+            onPress={onUseLibre}
+            disabled={disabled}
+          />
+        ) : null}
         {hasKnownServer ? (
           knownServerUrls.map((url, i) => (
             <OptionTile

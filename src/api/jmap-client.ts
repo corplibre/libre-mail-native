@@ -1,3 +1,4 @@
+import { getLibreToken } from '../lib/libre-account';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {
@@ -89,6 +90,12 @@ export interface StoredCredentials {
   // The OIDC id token of a browser sign-in, for ending the provider's
   // session at sign-out (lib/oauth-native endProviderSession).
   idToken?: string;
+  // Signed in through the Libre Corp device account (portal app): the portal
+  // owns the refresh token, this app asks it for access tokens (lib/libre-account).
+  deviceAccount?: boolean;
+  // The device account this session belongs to. The portal may sign in as
+  // someone else later; their token must never be used for this session.
+  deviceAccountEmail?: string;
 }
 
 /**
@@ -441,6 +448,42 @@ export class JMAPClient {
     return { session, username, accountId };
   }
 
+  /**
+   * Sign in with the Libre Corp device account: the portal app (owner of the
+   * account) hands over an access token and the JMAP URL it discovered. No
+   * refresh token is held here; renewal goes back to the portal.
+   */
+  async connectWithDeviceAccount(): Promise<{ session: JMAPSession; username: string; accountId: string; serverUrl: string }> {
+    const lt = await getLibreToken(false);
+    if (!lt.jmapUrl) throw new Error('The portal has not discovered a mail server yet');
+    const res = await this.connectWithToken(lt.jmapUrl, lt.token);
+    const creds: StoredCredentials = { ...this.credentials!, deviceAccount: true, deviceAccountEmail: lt.email, expiresAt: lt.expiresAt || undefined };
+    this.credentials = creds;
+    await writeSharedSecret(credentialsKey(res.accountId), JSON.stringify(creds));
+    return { ...res, serverUrl: lt.jmapUrl.replace(/\/+$/, '') };
+  }
+
+  get usesDeviceAccount(): boolean {
+    return !!this.credentials?.deviceAccount;
+  }
+
+  get deviceAccountEmail(): string | undefined {
+    return this.credentials?.deviceAccountEmail;
+  }
+
+  /** Ask the portal for a (renewed) access token. True when the token changed. */
+  private async renewFromDeviceAccount(force: boolean): Promise<boolean> {
+    const current = this.credentials;
+    if (!current?.deviceAccount) return false;
+    const lt = await getLibreToken(force);
+    if (lt.email !== current.deviceAccountEmail) throw new Error('The Libre Corp account on this device changed');
+    if (lt.token === current.accessToken) return false;
+    const updated: StoredCredentials = { ...current, accessToken: lt.token, expiresAt: lt.expiresAt || undefined };
+    this.credentials = updated;
+    if (this.sessionCacheId) await writeSharedSecret(credentialsKey(this.sessionCacheId), JSON.stringify(updated));
+    return true;
+  }
+
   // OAuth login via webmail handoff. The webmail did the OAuth dance against
   // Stalwart and handed us a complete token bundle. We persist the bundle
   // so subsequent launches can refresh without prompting the user again.
@@ -600,6 +643,12 @@ export class JMAPClient {
   // consumers of `authHeader` (SSE stream, file downloads) can make sure the
   // header they capture is not about to expire.
   async ensureFreshToken(): Promise<void> {
+    if (this.credentials?.deviceAccount) {
+      const exp = this.credentials.expiresAt;
+      if (exp != null && exp - Date.now() > TOKEN_REFRESH_LEEWAY_MS) return;
+      try { await this.renewFromDeviceAccount(false); } catch { /* the reactive path handles a 401 */ }
+      return;
+    }
     let current = this.currentOAuthTokens();
     if (!current) return;
     const { expiresAt } = current.tokens;
@@ -631,6 +680,9 @@ export class JMAPClient {
   // the account instead of evicting it (webmail 1.7.6 "keep the session when
   // the auth server is briefly unreachable").
   async forceRefreshToken(): Promise<boolean> {
+    if (this.credentials?.deviceAccount) {
+      try { await this.renewFromDeviceAccount(true); return true; } catch { return false; }
+    }
     const refused = this.currentOAuthTokens();
     if (!refused) return false;
     // A newer token in storage (refreshed by the iOS notification extension)

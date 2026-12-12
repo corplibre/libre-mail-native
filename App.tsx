@@ -465,10 +465,16 @@ export default function App() {
     // Settings > Security > Block screenshots.
     const stopScreenPrivacy = startScreenPrivacySync();
     const stopNetwork = useNetworkStore.getState().init();
+    // Libre Corp device account: signed out in the portal means signed out here.
+    void useAuthStore.getState().checkDeviceAccount();
+    const deviceAccountSub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') void useAuthStore.getState().checkDeviceAccount();
+    });
     return () => {
       stopPolicySync();
       stopScreenPrivacy();
       stopNetwork?.();
+      deviceAccountSub.remove();
     };
   }, []);
 

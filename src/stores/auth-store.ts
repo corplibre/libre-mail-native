@@ -1,3 +1,4 @@
+import { libreAccountName } from '../lib/libre-account';
 import { forgetCachedIdentities } from '../lib/identity-cache';
 import { clearRescuedDrafts } from '../lib/compose-rescue';
 import { clearAppCookies } from '../lib/app-cookies';
@@ -124,6 +125,10 @@ export interface AuthState {
   ) => Promise<void>;
   /** Access-token (Bearer) sign-in with a token the user pasted, e.g. a Fastmail API token. */
   loginWithToken: (serverUrl: string, token: string, opts?: SignInOptions) => Promise<void>;
+  /** Sign in with the Libre Corp device account owned by the portal app. */
+  loginWithDeviceAccount: (opts?: SignInOptions) => Promise<void>;
+  /** Sign out when the device account was removed or replaced (portal sign-out). */
+  checkDeviceAccount: () => Promise<void>;
   loginViaWebmail: (webmailUrl: string, opts?: SignInOptions) => Promise<void>;
   /** OAuth/OIDC (PKCE) straight against the mail server's authorization server. */
   loginViaOAuth: (serverUrl: string, opts?: SignInOptions) => Promise<void>;
@@ -785,6 +790,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ isLoading: false, error: message });
       throw err;
     }
+  },
+
+  loginWithDeviceAccount: async (opts) => {
+    set({ isLoading: true, error: null });
+    try {
+      await signIn(set, get, opts, async () => {
+        const { session, username, accountId, serverUrl } = await jmapClient.connectWithDeviceAccount();
+        return { session, serverUrl, username, accountId };
+      });
+    } catch (err) {
+      set({ isLoading: false, error: isSignInCancelled(err) ? null : err instanceof Error ? err.message : 'Connection failed' });
+      throw err;
+    }
+  },
+
+  checkDeviceAccount: async () => {
+    if (!get().isAuthenticated || !jmapClient.usesDeviceAccount) return;
+    if ((await libreAccountName()) !== jmapClient.deviceAccountEmail) await get().logout();
   },
 
   loginWithToken: async (serverUrl, typedToken, opts) => {

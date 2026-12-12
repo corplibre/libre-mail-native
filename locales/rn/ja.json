@@ -786,6 +786,12 @@
       "server_cert_clear": "証明書なしでサインイン",
       "server_cert_failed": "証明書を選択できませんでした",
       "server_cert_hint": "サーバーがクライアント証明書を要求しますか？このデバイスにインストールされている証明書を選択してください。"
+    },
+    "libre": {
+      "continue_desc": "この端末の Libre Corp アカウントを使います。パスワードは不要です。",
+      "continue_title": "{email} で続ける",
+      "portal_desc": "Libre Corp ポータルを開いて、全アプリ共通のサインインをします。",
+      "portal_title": "Libre Corp でサインイン"
     }
   },
   "offline": {
