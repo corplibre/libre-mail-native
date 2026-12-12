@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, BackHandler } from 'react-native';
+import { Alert, AppState, BackHandler } from 'react-native';
 import { useAuthStore } from '../stores/auth-store';
 import { useAccountStore } from '../stores/account-store';
 import { useLocaleStore, type TranslateFn } from '../stores/locale-store';
@@ -30,6 +30,7 @@ import {
 } from '../lib/client-cert';
 import LoginShell from './login/LoginShell';
 import ChooseStep from './login/ChooseStep';
+import { isLibreAccountSupported, libreAccountExists, librePortalInstalled, openLibrePortal, getLibreToken } from '../lib/libre-account';
 import EmailStep from './login/EmailStep';
 import ServerStep from './login/ServerStep';
 import ConfirmStep from './login/ConfirmStep';
@@ -87,6 +88,7 @@ function signInLinkConfirmation(
 export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: LoginScreenProps) {
   const login = useAuthStore((state) => state.login);
   const loginWithToken = useAuthStore((state) => state.loginWithToken);
+  const loginWithDeviceAccount = useAuthStore((state) => state.loginWithDeviceAccount);
   const loginViaWebmail = useAuthStore((state) => state.loginViaWebmail);
   const loginViaPairing = useAuthStore((state) => state.loginViaPairing);
   const clearError = useAuthStore((state) => state.clearError);
@@ -133,6 +135,23 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
   } : null));
   const [searching, setSearching] = React.useState(false);
   const [busy, setBusy] = React.useState<SigningInPhase | null>(null);
+  // Libre Corp device account (owned by the portal app).
+  const [libre, setLibre] = React.useState<{ mode: 'continue' | 'portal'; email?: string } | null>(null);
+  React.useEffect(() => {
+    if (!isLibreAccountSupported()) return undefined;
+    let live = true;
+    const check = async () => {
+      if (await libreAccountExists()) {
+        const email = await getLibreToken(false).then((x) => x.email).catch(() => undefined);
+        if (live) setLibre({ mode: 'continue', email });
+      } else if (await librePortalInstalled()) {
+        if (live) setLibre({ mode: 'portal' });
+      } else if (live) setLibre(null);
+    };
+    void check();
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void check(); });
+    return () => { live = false; sub.remove(); };
+  }, []);
   const [scannerVisible, setScannerVisible] = React.useState(false);
   const [pasteVisible, setPasteVisible] = React.useState(false);
   // The webmail a sign-in code is being redeemed at, for the waiting screen
@@ -681,6 +700,23 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
             onScan={() => setScannerVisible(true)}
             onPaste={() => setPasteVisible(true)}
             onUseEmail={() => goTo('email')}
+            libre={libre}
+            onUseLibre={async () => {
+              if (libre?.mode === 'portal') { await openLibrePortal().catch(() => undefined); return; }
+              const attempt = beginAttempt();
+              setBusy('connecting');
+              const wasAuthenticated = useAuthStore.getState().isAuthenticated;
+              try {
+                await loginWithDeviceAccount({ addAccount: isAddMode, signal: attempt.signal });
+                if (!isLive(attempt)) return;
+                finishIfSignedIn(wasAuthenticated);
+              } catch (err) {
+                if (!isLive(attempt) || isSignInCancelled(err)) return;
+                setNotice(describeLoginError(err, { serverUrl: libre?.email ?? '', t }));
+              } finally {
+                if (endAttempt(attempt)) setBusy(null);
+              }
+            }}
             onUseKnownServer={(url) => {
               setServerUrl(url);
               setServerInput(url);
