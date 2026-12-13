@@ -31,7 +31,7 @@ import {
 import LoginShell from './login/LoginShell';
 import ChooseStep from './login/ChooseStep';
 import { planManagedSignIn, readManagedConfig } from '../lib/managed-config';
-import { isLibreAccountSupported, libreAccountExists, librePortalInstalled, openLibrePortal, getLibreToken } from '../lib/libre-account';
+import { isLibreAccountSupported, libreAccountExists, libreAccountName, librePortalInstalled, openLibrePortal } from '../lib/libre-account';
 import EmailStep from './login/EmailStep';
 import ServerStep from './login/ServerStep';
 import ConfirmStep from './login/ConfirmStep';
@@ -143,7 +143,8 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
     let live = true;
     const check = async () => {
       if (await libreAccountExists()) {
-        const email = await getLibreToken(false).then((x) => x.email).catch(() => undefined);
+        // Name only: asking for a token here could send the user to the portal.
+        const email = (await libreAccountName()) ?? undefined;
         if (live) setLibre({ mode: 'continue', email });
       } else if (await librePortalInstalled()) {
         if (live) setLibre({ mode: 'portal' });

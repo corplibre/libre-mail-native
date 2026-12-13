@@ -1,4 +1,4 @@
-import { getLibreToken } from '../lib/libre-account';
+import { getLibreToken, needsLibreSignIn } from '../lib/libre-account';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {
@@ -476,7 +476,7 @@ export class JMAPClient {
     const current = this.credentials;
     if (!current?.deviceAccount) return false;
     const lt = await getLibreToken(force);
-    if (lt.email !== current.deviceAccountEmail) throw new Error('The Libre Corp account on this device changed');
+    if (lt.email !== current.deviceAccountEmail) throw new LibreAccountChangedError('The Libre Corp account on this device changed');
     if (lt.token === current.accessToken) return false;
     const updated: StoredCredentials = { ...current, accessToken: lt.token, expiresAt: lt.expiresAt || undefined };
     this.credentials = updated;
@@ -681,7 +681,15 @@ export class JMAPClient {
   // the auth server is briefly unreachable").
   async forceRefreshToken(): Promise<boolean> {
     if (this.credentials?.deviceAccount) {
-      try { await this.renewFromDeviceAccount(true); return true; } catch { return false; }
+      try {
+        await this.renewFromDeviceAccount(true);
+        return true;
+      } catch (err) {
+        // Only a sign-in the portal has to redo ends the session. A portal
+        // that could not renew just now (offline, in the background) does not.
+        if (needsLibreSignIn(err) || err instanceof LibreAccountChangedError) return false;
+        throw new RefreshUnavailableError(err instanceof Error ? err.message : 'The portal did not renew the sign-in');
+      }
     }
     const refused = this.currentOAuthTokens();
     if (!refused) return false;
@@ -1736,6 +1744,9 @@ export class SessionSupersededError extends Error {
     this.name = 'SessionSupersededError';
   }
 }
+
+/** The device account now belongs to someone else: this session is over. */
+export class LibreAccountChangedError extends Error {}
 
 // Server unreachable / transient transport failure. Callers should keep
 // stored credentials and surface an offline state rather than logging out.
