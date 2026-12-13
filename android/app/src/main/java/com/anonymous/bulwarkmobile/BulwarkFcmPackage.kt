@@ -19,6 +19,7 @@ class BulwarkFcmPackage : ReactPackage {
             add(BulwarkBuildModule(reactContext))
             add(BulwarkPointerModule(reactContext))
             add(LibreAccountModule(reactContext))
+            add(ManagedConfigModule(reactContext))
             // The bridge registers React Native's own module under this name.
             if (ReactNativeNewArchitectureFeatureFlags.enableBridgelessArchitecture()) {
                 add(BulwarkHeadlessJsTaskSupportModule(reactContext))

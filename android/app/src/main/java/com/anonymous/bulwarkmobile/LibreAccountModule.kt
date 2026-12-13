@@ -10,7 +10,7 @@ import com.facebook.react.bridge.ReactMethod
 import org.json.JSONObject
 
 /**
- * Libre Corp device account (info.rex.libre.account), owned by the Libre Corp
+ * Libre Corp device account (info.re_x.libre.account), owned by the Libre Corp
  * portal app. This app is a consumer only: it reads the account and asks the
  * portal's authenticator for an access token (authTokenType "jmap"). It never
  * holds the refresh token.
@@ -18,8 +18,8 @@ import org.json.JSONObject
 class LibreAccountModule(private val ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ctx) {
     override fun getName() = "LibreAccount"
 
-    private val type = "info.rex.libre.account"
-    private val portalPackage = "info.rex.libre.portal"
+    private val type = "info.re_x.libre.account"
+    private val portalPackage = "info.re_x.libre.portal"
 
     @ReactMethod
     fun accountExists(promise: Promise) {

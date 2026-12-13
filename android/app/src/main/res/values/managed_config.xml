@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="restriction_server_url">Mail server URL</string>
+  <string name="restriction_server_url_desc">https address of the JMAP server</string>
+  <string name="restriction_username">User name</string>
+  <string name="restriction_username_desc">Filled into the sign-in form</string>
+  <string name="restriction_api_token">API token</string>
+  <string name="restriction_api_token_desc">Per-user secret. When set with the server URL, the app signs in without asking</string>
+</resources>
