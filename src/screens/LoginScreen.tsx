@@ -30,6 +30,7 @@ import {
 } from '../lib/client-cert';
 import LoginShell from './login/LoginShell';
 import ChooseStep from './login/ChooseStep';
+import { planManagedSignIn, readManagedConfig } from '../lib/managed-config';
 import { isLibreAccountSupported, libreAccountExists, librePortalInstalled, openLibrePortal, getLibreToken } from '../lib/libre-account';
 import EmailStep from './login/EmailStep';
 import ServerStep from './login/ServerStep';
@@ -333,6 +334,35 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
     },
     [isAddMode, onLogin],
   );
+
+  // Organisation configuration (MDM): applied once, on a fresh sign-in only.
+  const managedApplied = React.useRef(false);
+  React.useEffect(() => {
+    if (isAddMode || reauth || managedApplied.current) return;
+    managedApplied.current = true;
+    void (async () => {
+      const plan = planManagedSignIn(await readManagedConfig());
+      if (plan.kind === 'none') return;
+      setServerUrl(plan.serverUrl);
+      setServerInput(plan.serverUrl);
+      setEmail(plan.username);
+      // Start on the sign-in form of that server; back still reaches the other ways in.
+      setHistory(['choose']);
+      setStep('password');
+      setTokenMode(plan.kind === 'token');
+      if (plan.kind === 'form') return;
+      const attempt = beginAttempt();
+      setBusy('connecting');
+      try {
+        await loginWithToken(plan.serverUrl, plan.token, { signal: attempt.signal });
+        if (isLive(attempt)) finishIfSignedIn(false);
+      } catch (err) {
+        if (isLive(attempt) && !isSignInCancelled(err)) setNotice(describeLoginError(err, { serverUrl: plan.serverUrl, t }));
+      } finally {
+        if (endAttempt(attempt)) setBusy(null);
+      }
+    })();
+  }, [isAddMode, reauth, beginAttempt, endAttempt, isLive, loginWithToken, finishIfSignedIn, t]);
 
   // The webmail hands back the password even when the account needs a second
   // factor (a hand-off, or a sign-in code on a server without app passwords);

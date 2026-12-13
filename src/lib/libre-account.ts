@@ -1,5 +1,5 @@
 // Consumer side of the Libre Corp device account (Android AccountManager,
-// accountType info.rex.libre.account). The portal app owns the account and
+// accountType info.re_x.libre.account). The portal app owns the account and
 // the refresh token; this app only asks it for an access token.
 import { NativeModules, Platform } from 'react-native';
 

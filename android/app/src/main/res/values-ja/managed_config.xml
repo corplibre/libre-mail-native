@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="restriction_server_url">メールサーバーの URL</string>
+  <string name="restriction_server_url_desc">JMAP サーバーの https の番地</string>
+  <string name="restriction_username">利用者名</string>
+  <string name="restriction_username_desc">ログイン画面に入れておく</string>
+  <string name="restriction_api_token">API トークン</string>
+  <string name="restriction_api_token_desc">利用者ごとの秘密の値。サーバーの URL とそろっていれば自動でログインする</string>
+</resources>
