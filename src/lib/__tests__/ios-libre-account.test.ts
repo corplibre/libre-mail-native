@@ -1,0 +1,56 @@
+import { describe, expect, it, vi } from 'vitest';
+import { NativeModules } from 'react-native';
+import { createRequire } from 'node:module';
+
+vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, NativeModules: {} }));
+
+const plugin = createRequire(import.meta.url)('../../../plugins/ios-libre-account');
+const { addEntitlement, setInfoPlist } = plugin.internals;
+
+describe('ios-libre-account plugin', () => {
+  it('adds the shared group after the app\'s own, once', () => {
+    const e = addEntitlement({}, 'info.re-x.libre.mail');
+    addEntitlement(e, 'info.re-x.libre.mail');
+    expect(e['keychain-access-groups']).toEqual([
+      '$(AppIdentifierPrefix)info.re-x.libre.mail',
+      '$(AppIdentifierPrefix)info.re-x.libre.shared',
+    ]);
+  });
+
+  it('names the group for the native code and may ask about the portal', () => {
+    const p = setInfoPlist({ LSApplicationQueriesSchemes: ['x'] }, { teamId: 'TEAM' });
+    expect(p.LibreKeychainGroup).toBe('TEAM.info.re-x.libre.shared');
+    expect(p.LSApplicationQueriesSchemes).toEqual(['x', 'libreportal']);
+  });
+});
+
+describe('libre account errors', () => {
+  it('only a missing or refused sign-in ends the session', async () => {
+    const { needsLibreSignIn } = await import('../libre-account');
+    expect(needsLibreSignIn({ code: 'NEEDS_SIGNIN' })).toBe(true);
+    expect(needsLibreSignIn({ code: 'NO_ACCOUNT' })).toBe(true);
+    for (const code of ['TOKEN_EXPIRED', 'TOKEN_FAILED', 'KEYCHAIN']) expect(needsLibreSignIn({ code })).toBe(false);
+    expect(needsLibreSignIn(undefined)).toBe(false);
+  });
+});
+
+describe('signing in again with the device account', () => {
+  it('starts where the Libre Corp button is, not at a token or password form', async () => {
+    const { reauthStart } = await import('../../screens/login/reauth-start');
+    expect(reauthStart({ accountId: 'a', serverUrl: 'https://m.example', username: 'u', method: 'device' }))
+      .toEqual({ step: 'choose', email: '', serverUrl: '', tokenMode: false });
+  });
+});
+
+describe('account name', () => {
+  it('tells "no account" (iOS resolves nothing) from "could not read"', async () => {
+    const { readLibreAccountName } = await import('../libre-account');
+    const set = (accountName: () => Promise<unknown>) => { (NativeModules as Record<string, unknown>).LibreAccount = { accountName }; };
+    set(async () => undefined);
+    expect(await readLibreAccountName()).toBeNull();
+    set(async () => 'a@example.com');
+    expect(await readLibreAccountName()).toBe('a@example.com');
+    set(async () => { throw new Error('keychain'); });
+    expect(await readLibreAccountName()).toBeUndefined();
+  });
+});
