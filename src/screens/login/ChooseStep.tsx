@@ -92,7 +92,7 @@ export default function ChooseStep({
             resizeMode="contain"
           />
           <Text style={styles.title}>Bulwark Mail</Text>
-          <Text style={styles.subtitle}>{t('login.mobile.choose_subtitle', "Choose how you'd like to sign in.")}</Text>
+          <Text style={styles.subtitle}>{t('login.mobile.choose_subtitle', "Sign in to your work mail.")}</Text>
         </View>
       )}
 
@@ -163,10 +163,31 @@ export default function ChooseStep({
               disabled={disabled}
             />
           ))
+        ) : null}
+
+        {!hasKnownServer ? (
+          <OptionTile
+            emphasis={libre && onUseLibre ? undefined : 'primary'}
+            title={isAddMode ? t('login.mobile.elsewhere_title', 'An account somewhere else') : t('login.mobile.email_title', 'Use my email address')}
+            description={t('login.mobile.email_desc', "We'll find your mail server")}
+            renderIcon={(color, size) => <Mail size={size} color={color} />}
+            onPress={onUseEmail}
+            disabled={disabled}
+          />
         ) : (
+          <OptionTile
+            title={isAddMode ? t('login.mobile.elsewhere_title', 'An account somewhere else') : t('login.mobile.email_title', 'Use my email address')}
+            description={t('login.mobile.email_desc', "We'll find your mail server")}
+            renderIcon={(color, size) => <Mail size={size} color={color} />}
+            onPress={onUseEmail}
+            disabled={disabled}
+          />
+        )}
+
+        {!hasKnownServer ? (
           <>
+            <Text style={styles.otherWays}>{t('login.mobile.other_ways', 'Other ways to sign in')}</Text>
             <OptionTile
-              emphasis="primary"
               title={t('login.mobile.scan_title', 'Scan a sign-in code')}
               description={t('login.mobile.scan_desc', "The fastest way in if you're signed in on the web")}
               renderIcon={(color, size) => <QrCode size={size} color={color} />}
@@ -175,15 +196,7 @@ export default function ChooseStep({
             />
             {pasteTile}
           </>
-        )}
-
-        <OptionTile
-          title={isAddMode ? t('login.mobile.elsewhere_title', 'An account somewhere else') : t('login.mobile.email_title', 'Use my email address')}
-          description={t('login.mobile.email_desc', "We'll find your mail server")}
-          renderIcon={(color, size) => <Mail size={size} color={color} />}
-          onPress={onUseEmail}
-          disabled={disabled}
-        />
+        ) : null}
 
         {hasKnownServer ? (
           <>
@@ -225,6 +238,7 @@ function makeStyles(c: ThemePalette) {
     accountEmail: { ...typography.caption, color: c.textMuted },
 
     notice: { marginTop: -spacing.xs },
+    otherWays: { ...typography.caption, color: c.textMuted, marginTop: spacing.sm },
     options: { gap: spacing.md },
 
     manual: {
