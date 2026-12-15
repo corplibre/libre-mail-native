@@ -44,7 +44,8 @@ describe('signing in again with the device account', () => {
 
 describe('account name', () => {
   it('tells "no account" (iOS resolves nothing) from "could not read"', async () => {
-    const { readLibreAccountName } = await import('../libre-account');
+    const { readLibreAccountName, __setSharedAccountOpenForTests } = await import('../libre-account');
+    __setSharedAccountOpenForTests(true);
     const set = (accountName: () => Promise<unknown>) => { (NativeModules as Record<string, unknown>).LibreAccount = { accountName }; };
     set(async () => undefined);
     expect(await readLibreAccountName()).toBeNull();
@@ -52,5 +53,17 @@ describe('account name', () => {
     expect(await readLibreAccountName()).toBe('a@example.com');
     set(async () => { throw new Error('keychain'); });
     expect(await readLibreAccountName()).toBeUndefined();
+    __setSharedAccountOpenForTests(false);
+  });
+
+  it('is closed by default: the native module is never read and a session is told to sign in again', async () => {
+    const { readLibreAccountName, isLibreAccountSupported, libreAccountExists, getLibreToken, needsLibreSignIn } = await import('../libre-account');
+    const accountName = vi.fn(async () => 'a@example.com');
+    (NativeModules as Record<string, unknown>).LibreAccount = { accountName, accountExists: vi.fn(), getToken: vi.fn() };
+    expect(isLibreAccountSupported()).toBe(false);
+    expect(await libreAccountExists()).toBe(false);
+    expect(await readLibreAccountName()).toBeUndefined();
+    expect(accountName).not.toHaveBeenCalled();
+    await expect(getLibreToken()).rejects.toSatisfy((err) => needsLibreSignIn(err));
   });
 });
