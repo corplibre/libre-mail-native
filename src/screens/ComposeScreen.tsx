@@ -50,7 +50,7 @@ import { useAccountStore } from '../stores/account-store';
 import { useSendUndoStore } from '../stores/send-undo-store';
 import { toast } from '../stores/toast-store';
 import { useTemplatesStore, type EmailTemplate } from '../stores/templates-store';
-import { getIdentities } from '../api/identity';
+import { getSenderIdentities } from '../api/identity';
 import { loadComposerIdentities, readCachedIdentities } from '../lib/identity-cache';
 import { defaultSenderIdentity, sortIdentities } from '../lib/identity-order';
 import {
@@ -874,7 +874,7 @@ export default function ComposeScreen({ route, navigation }: Props) {
           setIdentityError(null);
         }
       }
-      const result = await loadComposerIdentities(login, () => getIdentities());
+      const result = await loadComposerIdentities(login, () => getSenderIdentities());
       if (cancelled) return;
       if (result.identities.length > 0 || result.fresh) {
         setIdentities(sortIdentities(result.identities, username));
@@ -1050,6 +1050,7 @@ export default function ComposeScreen({ route, navigation }: Props) {
         catchAll: autoSelectReplyIdentity && mode !== 'forward',
         // Without the organisation's custom From, only an exact identity (webmail email-composer.tsx).
         matchMode: customFromEnabled ? replyIdentityMatch : 'exact',
+        boxAccountId: replyTo.jmapAccountId,
       });
       if (resolved) {
         setSelectedIdentityId(resolved.identityId);

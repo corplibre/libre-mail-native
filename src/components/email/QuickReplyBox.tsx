@@ -150,7 +150,7 @@ export function QuickReplyBox({ email, jmapAccountId, onMoreOptions, onSent, onF
     const resolved = resolveReplyIdentity(identities, {
       from, to: email.to ?? undefined, cc: email.cc ?? undefined, bcc: email.bcc ?? undefined,
       deliveredTo: deliveryAddresses(email.headers),
-    }, { ownEmails, catchAll: false });
+    }, { ownEmails, catchAll: false, boxAccountId: jmapAccountId });
     const identity = identities.find((i) => i.id === resolved?.identityId) ?? identities[0];
     if (!identity) {
       Alert.alert(t('common.error', 'Error'), t('email_viewer.unsubscribe_banner.no_identity', 'No sending identity available'));
