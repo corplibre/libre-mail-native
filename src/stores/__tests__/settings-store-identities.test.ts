@@ -7,14 +7,14 @@ const client = vi.hoisted(() => ({
 }));
 
 vi.mock('../../api/jmap-client', () => ({ jmapClient: client }));
-vi.mock('../../api/identity', () => ({ getIdentities: vi.fn() }));
+vi.mock('../../api/identity', () => ({ getSenderIdentities: vi.fn() }));
 
-import { getIdentities } from '../../api/identity';
+import { getSenderIdentities } from '../../api/identity';
 import { useSettingsStore } from '../settings-store';
 import { findReceivingIdentity } from '../../lib/email-headers';
 import { signatureIdentityFor } from '../../lib/signature-utils';
 
-const mockGetIdentities = getIdentities as ReturnType<typeof vi.fn>;
+const mockGetIdentities = getSenderIdentities as ReturnType<typeof vi.fn>;
 const me = { id: 'i1', name: 'Me', email: 'me@example.com' };
 
 beforeEach(() => {

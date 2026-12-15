@@ -224,7 +224,8 @@ export function resolveComposeAccountEmail(
     : undefined;
 
   if (current?.isShared && current.accountName?.includes('@')) {
-    return current.accountName;
+    // Some servers name a shared account "Support <support@example.com>".
+    return current.accountName.match(ANGLE_ADDRESS)?.[1] ?? current.accountName;
   }
 
   return activeAccountEmail ?? undefined;
@@ -391,21 +392,25 @@ function resolveFromAddresses(
  *   1. Replying to our own message in a thread (#703): the identity that sent
  *      it. The recipients are the other party's, and on a catch-all domain
  *      they would even become a From override.
- *   2. The own identity in To, Cc or Bcc (`findReplyIdentityId`).
+ *   2. For a message in a shared account (`boxAccountId`) the user may send
+ *      from, one of that account's identities: the recipient's, else its
+ *      first. Mail forwarded in from elsewhere names none of them, and mail
+ *      also addressed to the user is still answered as the mailbox.
+ *   3. The own identity in To, Cc or Bcc (`findReplyIdentityId`).
  *      Unconditional: it only ever picks a configured address.
- *   3. With `catchAll`, the same-domain catch-all From override of
+ *   4. With `catchAll`, the same-domain catch-all From override of
  *      `resolveReplyFrom` (To/Cc/Bcc, then the delivery addresses), unless
  *      `matchMode` is `exact`. Callers pass it only for an opted-in reply,
  *      never a forward: a reply continues a thread whose participants know
  *      the addressing, a forward shows the rewritten From to someone new.
- *   4. The own identity the message was delivered to (`deliveredTo`, from
- *      Delivered-To and the like): unconditional, like step 2 (#1353).
+ *   5. The own identity the message was delivered to (`deliveredTo`, from
+ *      Delivered-To and the like): unconditional, like step 3 (#1353).
  * Null when nothing matches (the caller keeps its default identity).
  */
 export function resolveReplyIdentity(
   identities: Identity[],
   original: ReplyRecipients & { from?: ReplyRecipient | null },
-  opts: { ownEmails: string[]; catchAll: boolean; matchMode?: ReplyIdentityMatchMode },
+  opts: { ownEmails: string[]; catchAll: boolean; matchMode?: ReplyIdentityMatchMode; boxAccountId?: string },
 ): ReplyFromResolution | null {
   if (identities.length === 0) {
     return null;
@@ -420,6 +425,11 @@ export function resolveReplyIdentity(
   }
 
   const recipients = { to: original.to, cc: original.cc, bcc: original.bcc };
+  const box = opts.boxAccountId ? identities.filter((i) => i.sharedAccountId === opts.boxAccountId) : [];
+  if (box.length > 0) {
+    return { identityId: findReplyIdentityId(box, { ...recipients, deliveredTo: original.deliveredTo }) ?? box[0].id };
+  }
+
   const ownId = findReplyIdentityId(identities, recipients);
   if (ownId) {
     return { identityId: ownId };

@@ -156,6 +156,8 @@ export interface Thread {
 // ─── Identity & Submission ───────────────────────────────
 
 export interface Identity {
+  /** Set for an address of a shared account (added by the app, not the server). */
+  sharedAccountId?: string;
   id: string;
   name: string;
   email: string;

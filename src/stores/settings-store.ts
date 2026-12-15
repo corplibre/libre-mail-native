@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { BUILTIN_THEMES } from '../theme/builtin-themes';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Identity } from '../api/types';
-import { getIdentities as fetchIdentities } from '../api/identity';
+import { getSenderIdentities as fetchIdentities } from '../api/identity';
 import { jmapClient } from '../api/jmap-client';
 import { sortIdentities } from '../lib/identity-order';
 import type { SortLevel, MessageListOrderScope } from '../lib/message-list-order';

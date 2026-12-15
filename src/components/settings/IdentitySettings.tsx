@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -102,7 +102,9 @@ export function IdentitySettings() {
   const sheetInsets = useSheetInsets();
   const c = useColors();
   const styles = React.useMemo(() => makeStyles(c), [c]);
-  const identities = useSettingsStore((s) => s.identities);
+  const allIdentities = useSettingsStore((s) => s.identities);
+  // A shared mailbox's address is managed by its account, not edited here.
+  const identities = useMemo(() => allIdentities.filter((i) => !i.sharedAccountId), [allIdentities]);
   const t = useLocaleStore((s) => s.t);
   const loading = useSettingsStore((s) => s.loading);
   const error = useSettingsStore((s) => s.error);
