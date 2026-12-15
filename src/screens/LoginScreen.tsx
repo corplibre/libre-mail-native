@@ -5,7 +5,6 @@ import { useAccountStore } from '../stores/account-store';
 import { useLocaleStore, type TranslateFn } from '../stores/locale-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QrScanModal } from '../components/QrScanModal';
-import { PasteSignInLinkModal } from '../components/PasteSignInLinkModal';
 import {
   insecurePairingLinkError,
   parseQrLoginPayload,
@@ -155,7 +154,6 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
     return () => { live = false; sub.remove(); };
   }, []);
   const [scannerVisible, setScannerVisible] = React.useState(false);
-  const [pasteVisible, setPasteVisible] = React.useState(false);
   // The webmail a sign-in code is being redeemed at, for the waiting screen
   // (in add mode the server fields still name the signed-in account's host).
   const [pairingWebmailUrl, setPairingWebmailUrl] = React.useState<string | null>(null);
@@ -293,7 +291,7 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
         busy: !!busy,
         searching,
         scannerVisible,
-        pasteVisible,
+        pasteVisible: false,
         historyLength: history.length,
         canLeave: isAddMode && !!onCancel,
       });
@@ -303,9 +301,6 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
           return true;
         case 'close-scanner':
           setScannerVisible(false);
-          return true;
-        case 'close-paste':
-          setPasteVisible(false);
           return true;
         case 'step-back':
           goBack();
@@ -318,7 +313,7 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
       }
     });
     return () => subscription.remove();
-  }, [busy, searching, scannerVisible, pasteVisible, history.length, goBack, isAddMode, onCancel, cancelSignIn]);
+  }, [busy, searching, scannerVisible, history.length, goBack, isAddMode, onCancel, cancelSignIn]);
 
   // ── flows ──────────────────────────────────────────────
 
@@ -537,7 +532,6 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
   const handleSignInLink = React.useCallback(
     async (payload: QrLoginPayload) => {
       setScannerVisible(false);
-      setPasteVisible(false);
 
       if (payload.kind === 'connect') {
         // Server-bootstrap code: it carries the address, the user still
@@ -697,11 +691,6 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
         onClose={() => setScannerVisible(false)}
         onScanned={handleScanned}
       />
-      <PasteSignInLinkModal
-        visible={pasteVisible}
-        onClose={() => setPasteVisible(false)}
-        onSubmit={(payload) => void handleSignInLink(payload)}
-      />
     </>
   );
 
@@ -729,7 +718,6 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
             knownServerUrls={isAddMode ? addServerUrls : []}
             notice={chooseNotice}
             onScan={() => setScannerVisible(true)}
-            onPaste={() => setPasteVisible(true)}
             onUseEmail={() => goTo('email')}
             libre={libre}
             onUseLibre={async () => {
@@ -796,7 +784,6 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
             }}
             onSubmit={handleServerContinue}
             onScan={() => setScannerVisible(true)}
-            onPaste={() => setPasteVisible(true)}
             failedDomain={failedDomain}
             notice={notice}
             clientCert={certSupported ? {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, Image } from 'react-native';
-import { ClipboardPaste, QrCode, Mail, Plus, Server } from '../../components/icons';
+import { QrCode, Mail, Plus, Server } from '../../components/icons';
 import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
 import { useColors, useResolvedTheme } from '../../theme/colors';
 import type { AccountEntry } from '../../stores/account-store';
@@ -26,7 +26,6 @@ interface ChooseStepProps {
   knownServerUrls: string[];
   onScan: () => void;
   /** Paste the sign-in link instead of scanning its code. */
-  onPaste: () => void;
   onUseEmail: () => void;
   onUseKnownServer: (serverUrl: string) => void;
   onManualSetup: () => void;
@@ -50,7 +49,6 @@ export default function ChooseStep({
   accounts,
   knownServerUrls,
   onScan,
-  onPaste,
   onUseEmail,
   onUseKnownServer,
   onManualSetup,
@@ -64,16 +62,6 @@ export default function ChooseStep({
   const styles = React.useMemo(() => makeStyles(c), [c]);
   const t = useLocaleStore((s) => s.t);
   const hasKnownServer = isAddMode && knownServerUrls.length > 0;
-
-  // Sits right under the scan tile, wherever that is.
-  const pasteTile = (
-    <OptionTile
-      title={t('login.mobile.paste_title', 'Paste sign-in link')}
-      renderIcon={(color, size) => <ClipboardPaste size={size} color={color} />}
-      onPress={onPaste}
-      disabled={disabled}
-    />
-  );
 
   return (
     <View style={styles.root}>
@@ -194,7 +182,6 @@ export default function ChooseStep({
               onPress={onScan}
               disabled={disabled}
             />
-            {pasteTile}
           </>
         ) : null}
 
@@ -206,7 +193,6 @@ export default function ChooseStep({
               onPress={onScan}
               disabled={disabled}
             />
-            {pasteTile}
           </>
         ) : null}
       </View>
