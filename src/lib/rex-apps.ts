@@ -16,6 +16,8 @@ export interface RexAppRow {
   thirdParty?: boolean;
   playOnly?: boolean;
   pending?: string;
+  iconFile?: string;
+  summary?: string;
   children?: RexAppRow[];
 }
 

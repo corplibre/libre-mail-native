@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Image as RNImage } from 'react-native';
+import { rexIcons } from '../lib/rex-icons.generated';
 import { SafeAreaView } from '../lib/window-controls';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/types';
@@ -97,7 +98,9 @@ export default function RexAppsScreen({ navigation }: Props) {
         accessibilityLabel={caption ? `${cell.row.name}, ${caption}` : cell.row.name}
       >
         <View style={[styles.cellIcon, faded && styles.faded]}>
-          <Icon size={28} color={c.text} />
+          {rexIcons[cell.row.id]
+            ? <RNImage source={rexIcons[cell.row.id]} style={styles.cellImage} accessibilityIgnoresInvertColors />
+            : <Icon size={28} color={c.text} />}
         </View>
         <Text style={[styles.cellName, faded && styles.fadedText]} numberOfLines={2}>{cell.row.name}</Text>
         {caption ? <Text style={styles.cellCaption} numberOfLines={1}>{caption}</Text> : null}
@@ -140,6 +143,7 @@ const makeStyles = (c: ThemePalette) => StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   cell: { width: '33.333%', alignItems: 'center', paddingVertical: spacing.sm, paddingHorizontal: spacing.xs },
   cellIcon: { width: 56, height: 56, borderRadius: radius.lg, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
+  cellImage: { width: 56, height: 56, borderRadius: radius.lg },
   faded: { opacity: 0.45 },
   cellName: { ...typography.body, color: c.text, textAlign: 'center', marginTop: spacing.xs },
   fadedText: { opacity: 0.6 },
