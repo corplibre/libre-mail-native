@@ -2179,5 +2179,20 @@
       "unsupported": "Vacation replies aren't available",
       "until": "Until {date}"
     }
+  },
+  "rex_apps": {
+    "button": "Apps",
+    "title": "RE-X apps",
+    "current": "Open now",
+    "install": "Install",
+    "close": "Close",
+    "open_store": "Open the store",
+    "portal_missing_title": "Company apps are not available",
+    "portal_missing": "Portal is not installed in this profile.",
+    "open_failed": "This app could not be opened.",
+    "store_failed_title": "Cannot open the store",
+    "store_failed": "The store could not be opened on this device.",
+    "work_profile_missing": "This profile does not have it. If it is installed on your personal side, open it from the personal home screen. To install it here, open the store.",
+    "work_store_blocked": "This company device cannot install it."
   }
 }

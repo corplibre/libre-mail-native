@@ -1,0 +1,252 @@
+{
+  "spec": "rex-apps-directory",
+  "schema": 1,
+  "revision": "2026-12-16.5",
+  "note": "RE-X のアプリ全体で使う相互リンク一覧の正本（1か所）。Libre 専用ではない。区分の属性は sections（profile/source）で持ち、各行は section で区分に属する。仕様は design/rex-app-links.md。",
+  "apps": [
+    {
+      "id": "portal",
+      "order": 10,
+      "name": "Portal",
+      "package": "info.re_x.libre.mdm",
+      "kind": "android",
+      "icon": "portal",
+      "section": "libre"
+    },
+    {
+      "id": "mail",
+      "order": 20,
+      "name": "メール",
+      "package": "info.re_x.libre.mail",
+      "kind": "android",
+      "icon": "mail",
+      "section": "libre"
+    },
+    {
+      "id": "vault",
+      "order": 30,
+      "name": "Vault",
+      "package": "com.x8bit.bitwarden",
+      "kind": "android",
+      "icon": "vault",
+      "thirdParty": true,
+      "section": "libre"
+    },
+    {
+      "id": "phone",
+      "order": 40,
+      "name": "電話",
+      "package": "info.re_x.libre.rcs",
+      "kind": "android",
+      "icon": "phone",
+      "section": "libre"
+    },
+    {
+      "id": "ptt",
+      "order": 50,
+      "name": "トランシーバー",
+      "package": "info.re_x.libre.ptt",
+      "kind": "android",
+      "icon": "ptt",
+      "section": "libre"
+    },
+    {
+      "id": "vpn",
+      "order": 60,
+      "name": "VPN",
+      "package": "info.re_x.libre.vpn",
+      "kind": "android",
+      "icon": "vpn",
+      "section": "libre"
+    },
+    {
+      "id": "fax",
+      "order": 70,
+      "name": "Fax",
+      "package": "info.re_x.libre.fax",
+      "kind": "android",
+      "icon": "fax",
+      "section": "libre"
+    },
+    {
+      "id": "tapsign",
+      "order": 80,
+      "name": "TapSign",
+      "package": "info.re_x.anydocs.signer",
+      "kind": "android",
+      "icon": "tapsign",
+      "section": "libre"
+    },
+    {
+      "id": "viewer",
+      "order": 90,
+      "name": "AnyDocs Viewer",
+      "package": "info.re_x.anydocs.viewer",
+      "kind": "android",
+      "icon": "viewer",
+      "section": "libre"
+    },
+    {
+      "id": "scanner",
+      "order": 100,
+      "name": "AnyDocs スキャナ",
+      "package": "info.re_x.anydocs.scanner",
+      "kind": "android",
+      "icon": "scanner",
+      "section": "libre"
+    },
+    {
+      "id": "files",
+      "order": 110,
+      "name": "ファイル",
+      "package": null,
+      "kind": "android",
+      "icon": "files",
+      "pending": "パッケージ未定（libre-files-client）",
+      "section": "libre"
+    },
+    {
+      "id": "badge",
+      "order": 120,
+      "name": "社員証",
+      "package": null,
+      "kind": "android",
+      "icon": "badge",
+      "pending": "パッケージ未定",
+      "section": "libre"
+    },
+    {
+      "id": "primo",
+      "order": 200,
+      "name": "primo",
+      "package": null,
+      "kind": "android",
+      "icon": "primo",
+      "section": "rex-other",
+      "thirdParty": false,
+      "playOnly": true,
+      "pending": "パッケージ要確認（lockTask に info.re_x.primo.terminal の記録あり。一般向け本体の applicationId は primo 担当に確認）"
+    },
+    {
+      "id": "orude",
+      "order": 210,
+      "name": "おるで",
+      "package": null,
+      "kind": "android",
+      "icon": "orude",
+      "section": "rex-other",
+      "thirdParty": false,
+      "playOnly": true,
+      "pending": "パッケージ未確認（おるで担当に確認）"
+    },
+    {
+      "id": "gis",
+      "order": 220,
+      "name": "GISソリューション",
+      "kind": "group",
+      "icon": "gis",
+      "section": "rex-other",
+      "children": [
+        {
+          "id": "driver",
+          "order": 10,
+          "name": "代行運転",
+          "package": null,
+          "kind": "android",
+          "icon": "driver",
+          "playOnly": true,
+          "pending": "パッケージ未確認（担当に確認）"
+        },
+        {
+          "id": "medical",
+          "order": 20,
+          "name": "病院・診療所",
+          "package": "info.re_x.medical_sight",
+          "kind": "android",
+          "icon": "medical",
+          "playOnly": true
+        },
+        {
+          "id": "pet",
+          "order": 30,
+          "name": "ペット施設",
+          "package": "info.re_x.animal_life",
+          "kind": "android",
+          "icon": "pet",
+          "playOnly": true,
+          "pending": "アプリ名・用途を担当に確認（animal_life をペット施設と推定）"
+        },
+        {
+          "id": "onsen",
+          "order": 40,
+          "name": "温浴",
+          "package": "info.re_x.onsen_facilities",
+          "kind": "android",
+          "icon": "onsen",
+          "playOnly": true
+        },
+        {
+          "id": "hydrogen",
+          "order": 50,
+          "name": "水素ステーション",
+          "package": "info.re_x.hydrogen_stations",
+          "kind": "android",
+          "icon": "hydrogen",
+          "playOnly": true
+        },
+        {
+          "id": "michinoeki",
+          "order": 60,
+          "name": "道の駅",
+          "package": "info.re_x.motor_park",
+          "kind": "android",
+          "icon": "michinoeki",
+          "playOnly": true,
+          "pending": "motor_park を道の駅と推定。担当に確認"
+        }
+      ],
+      "path": "rex-other > gis",
+      "childrenOrderRule": "地図系の並びは user の挙げた順（代行運転→病院・診療所→ペット施設→温浴→水素ステーション→道の駅）で固定。新しい地図系アプリは末尾に足す"
+    },
+    {
+      "id": "photousb",
+      "order": 230,
+      "name": "写真USB保存",
+      "package": "info.re_x.photo_usb",
+      "kind": "android",
+      "icon": "photousb",
+      "section": "rex-other",
+      "thirdParty": false,
+      "playOnly": true
+    },
+    {
+      "id": "cleaner",
+      "order": 240,
+      "name": "スマホクリーナー",
+      "package": "info.re_x.smartphone_cleaner",
+      "kind": "android",
+      "icon": "cleaner",
+      "section": "rex-other",
+      "thirdParty": false,
+      "playOnly": true
+    }
+  ],
+  "sections": [
+    {
+      "id": "libre",
+      "title": "Libre アプリ",
+      "order": 1,
+      "profile": "same",
+      "source": "catalog",
+      "note": "仕事用スイート。呼び出し側と同じプロファイルのアプリだけを開く。未導入は Portal の会社のアプリ画面へ"
+    },
+    {
+      "id": "rex-other",
+      "title": "RE-X のその他のアプリ",
+      "order": 2,
+      "profile": "any",
+      "source": "store",
+      "note": "一般向け（ストアの『このデベロッパーのその他のアプリ』と同じ位置づけ）。個人側にある場合もあり、越境して開かない。未導入はストアへ"
+    }
+  ]
+}

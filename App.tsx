@@ -989,6 +989,7 @@ export default function App() {
             />
             <Stack.Screen name="GroupDetail" component={GroupDetailScreen} />
             <Stack.Screen name="Scheduled" getComponent={() => require('./src/screens/ScheduledScreen').default} />
+            <Stack.Screen name="RexApps" getComponent={() => require('./src/screens/RexAppsScreen').default} />
             <Stack.Screen
               name="AddAccount"
               options={{

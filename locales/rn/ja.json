@@ -1996,5 +1996,20 @@
     "server_error": "{host} で問題が発生しています。新着メールが届かない可能性があります。",
     "rate_limited": "{host} がリクエストを制限しています。新着メールが遅れる可能性があります。",
     "sign_in_failing": "{host} へのサインインを更新できません。更新されるまで新着メールは届きません。"
+  },
+  "rex_apps": {
+    "button": "アプリ一覧",
+    "title": "RE-X のアプリ",
+    "current": "いま開いています",
+    "install": "入れる",
+    "close": "閉じる",
+    "open_store": "ストアを開く",
+    "portal_missing_title": "会社のアプリを開けません",
+    "portal_missing": "このプロファイルに Portal が入っていません。",
+    "open_failed": "このアプリを開けませんでした。",
+    "store_failed_title": "ストアを開けません",
+    "store_failed": "この端末ではストアを開けませんでした。",
+    "work_profile_missing": "このプロファイルには入っていません。個人側に入っている場合は、個人側のホーム画面から開いてください。仕事用に入れる場合は、ストアを開きます。",
+    "work_store_blocked": "会社の端末では入れられません。"
   }
 }
