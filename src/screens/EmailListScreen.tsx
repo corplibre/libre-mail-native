@@ -10,6 +10,7 @@ import {
   Pin, Reply, Forward, ShieldAlert, ShieldCheck, Folder, ArrowUpDown, Check, Globe, MoreVertical,
 } from '../components/icons';
 import { HeaderMenuButton, screenHeaderRow } from '../components/ScreenHeader';
+import RexAppsButton from '../components/RexAppsButton';
 import { GlobalSearchSheet } from '../components/search/GlobalSearchSheet';
 import { ActionSheet } from '../components/email/ActionSheet';
 import { SORT_CHOICES, sortChoiceChanges, sortChoiceFor, type SortChoiceKey } from '../lib/sort-choices';
@@ -1747,6 +1748,8 @@ export default function EmailListScreen({
             style={styles.headerLogo}
             resizeMode="contain"
           />
+          {/* The RE-X apps grid, at the right end of the main bar in every RE-X app (design/rex-app-links.md). */}
+          <RexAppsButton />
         </View>
       )}
       <OrgAnnouncementBanner />

@@ -111,6 +111,8 @@ export type RootStackParamList = {
   GroupDetail: { groupId: string };
   AddAccount: undefined;
   Scheduled: undefined;
+  /** The RE-X apps grid (lib/rex-apps). */
+  RexApps: undefined;
 };
 
 export type MainTabsParamList = {
