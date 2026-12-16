@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, Image } from 'react-native';
-import { ClipboardPaste, QrCode, Mail, Plus, Server } from '../../components/icons';
+import { QrCode, Mail, Plus, Server } from '../../components/icons';
 import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
 import { useColors, useResolvedTheme } from '../../theme/colors';
 import type { AccountEntry } from '../../stores/account-store';
@@ -26,7 +26,6 @@ interface ChooseStepProps {
   knownServerUrls: string[];
   onScan: () => void;
   /** Paste the sign-in link instead of scanning its code. */
-  onPaste: () => void;
   onUseEmail: () => void;
   onUseKnownServer: (serverUrl: string) => void;
   onManualSetup: () => void;
@@ -50,7 +49,6 @@ export default function ChooseStep({
   accounts,
   knownServerUrls,
   onScan,
-  onPaste,
   onUseEmail,
   onUseKnownServer,
   onManualSetup,
@@ -64,16 +62,6 @@ export default function ChooseStep({
   const styles = React.useMemo(() => makeStyles(c), [c]);
   const t = useLocaleStore((s) => s.t);
   const hasKnownServer = isAddMode && knownServerUrls.length > 0;
-
-  // Sits right under the scan tile, wherever that is.
-  const pasteTile = (
-    <OptionTile
-      title={t('login.mobile.paste_title', 'Paste sign-in link')}
-      renderIcon={(color, size) => <ClipboardPaste size={size} color={color} />}
-      onPress={onPaste}
-      disabled={disabled}
-    />
-  );
 
   return (
     <View style={styles.root}>
@@ -92,7 +80,7 @@ export default function ChooseStep({
             resizeMode="contain"
           />
           <Text style={styles.title}>Bulwark Mail</Text>
-          <Text style={styles.subtitle}>{t('login.mobile.choose_subtitle', "Choose how you'd like to sign in.")}</Text>
+          <Text style={styles.subtitle}>{t('login.mobile.choose_subtitle', "Sign in to your work mail.")}</Text>
         </View>
       )}
 
@@ -163,27 +151,39 @@ export default function ChooseStep({
               disabled={disabled}
             />
           ))
+        ) : null}
+
+        {!hasKnownServer ? (
+          <OptionTile
+            emphasis={libre && onUseLibre ? undefined : 'primary'}
+            title={isAddMode ? t('login.mobile.elsewhere_title', 'An account somewhere else') : t('login.mobile.email_title', 'Use my email address')}
+            description={t('login.mobile.email_desc', "We'll find your mail server")}
+            renderIcon={(color, size) => <Mail size={size} color={color} />}
+            onPress={onUseEmail}
+            disabled={disabled}
+          />
         ) : (
+          <OptionTile
+            title={isAddMode ? t('login.mobile.elsewhere_title', 'An account somewhere else') : t('login.mobile.email_title', 'Use my email address')}
+            description={t('login.mobile.email_desc', "We'll find your mail server")}
+            renderIcon={(color, size) => <Mail size={size} color={color} />}
+            onPress={onUseEmail}
+            disabled={disabled}
+          />
+        )}
+
+        {!hasKnownServer ? (
           <>
+            <Text style={styles.otherWays}>{t('login.mobile.other_ways', 'Other ways to sign in')}</Text>
             <OptionTile
-              emphasis="primary"
               title={t('login.mobile.scan_title', 'Scan a sign-in code')}
               description={t('login.mobile.scan_desc', "The fastest way in if you're signed in on the web")}
               renderIcon={(color, size) => <QrCode size={size} color={color} />}
               onPress={onScan}
               disabled={disabled}
             />
-            {pasteTile}
           </>
-        )}
-
-        <OptionTile
-          title={isAddMode ? t('login.mobile.elsewhere_title', 'An account somewhere else') : t('login.mobile.email_title', 'Use my email address')}
-          description={t('login.mobile.email_desc', "We'll find your mail server")}
-          renderIcon={(color, size) => <Mail size={size} color={color} />}
-          onPress={onUseEmail}
-          disabled={disabled}
-        />
+        ) : null}
 
         {hasKnownServer ? (
           <>
@@ -193,7 +193,6 @@ export default function ChooseStep({
               onPress={onScan}
               disabled={disabled}
             />
-            {pasteTile}
           </>
         ) : null}
       </View>
@@ -225,6 +224,7 @@ function makeStyles(c: ThemePalette) {
     accountEmail: { ...typography.caption, color: c.textMuted },
 
     notice: { marginTop: -spacing.xs },
+    otherWays: { ...typography.caption, color: c.textMuted, marginTop: spacing.sm },
     options: { gap: spacing.md },
 
     manual: {

@@ -1367,7 +1367,13 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
                     isExpanded={isExpanded}
                     onPress={
                       node.isAccountNode
-                        ? () => toggleExpand(node.id)
+                        ? () => {
+                            // A shared mailbox opens its inbox when tapped (and shows its folders); the arrow only folds it.
+                            const inbox = node.children.find((child) => child.role === 'inbox') ?? node.children[0];
+                            if (!isExpanded) toggleExpand(node.id);
+                            if (inbox) handleSelect(inbox.id);
+                            else if (isExpanded) toggleExpand(node.id);
+                          }
                         : () => handleSelect(node.id)
                     }
                     onLongPress={

@@ -219,3 +219,32 @@ describe('resolveComposeAccountEmail', () => {
     expect(findComposeIdentityId(ids, resolveComposeAccountEmail(mailboxes, 'a-inbox'))).toBeNull();
   });
 });
+
+describe('shared mailbox sender', () => {
+  const list: Identity[] = [
+    { id: 'me', name: 'Me', email: 'me@example.com', mayDelete: false },
+    { id: 's', name: 'Support', email: 'support@example.com', mayDelete: false, sharedAccountId: 'box' },
+    { id: 's2', name: 'Support', email: 'help@example.com', mayDelete: false, sharedAccountId: 'box' },
+  ];
+  const opts = { ownEmails: list.map((i) => i.email), catchAll: false, boxAccountId: 'box' };
+
+  it('reads the address out of a "Label <address>" account name', () => {
+    const boxes = [{ id: 'b', isShared: true, accountName: 'Support <support@example.com>' }];
+    expect(resolveComposeAccountEmail(boxes, 'b')).toBe('support@example.com');
+  });
+
+  it('answers as the mailbox even when the user was also addressed', () => {
+    const original = { from: { email: 'c@other.com' }, to: [{ email: 'me@example.com' }, { email: 'help@example.com' }] };
+    expect(resolveReplyIdentity(list, original, opts)?.identityId).toBe('s2');
+  });
+
+  it('answers as the mailbox for mail forwarded from another address', () => {
+    const original = { from: { email: 'c@other.com' }, to: [{ email: 'support@elsewhere.org' }] };
+    expect(resolveReplyIdentity(list, original, opts)?.identityId).toBe('s');
+  });
+
+  it('keeps the usual rules for a message of the own account or a read-only box', () => {
+    const original = { from: { email: 'c@other.com' }, to: [{ email: 'me@example.com' }] };
+    expect(resolveReplyIdentity(list, original, { ...opts, boxAccountId: 'mine' })?.identityId).toBe('me');
+  });
+});

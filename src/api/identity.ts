@@ -21,6 +21,42 @@ export async function getIdentities(accountIdOverride?: string): Promise<Identit
   return body.list ?? [];
 }
 
+/**
+ * The addresses the login can send from: its own identities, then those of the
+ * shared accounts it may submit from. Identity/get answers per account, so a
+ * shared mailbox's address is only listed in its own account. A shared one
+ * carries `sharedAccountId`; addresses the login already has are left out.
+ */
+export async function getSenderIdentities(): Promise<Identity[]> {
+  const own = await getIdentities();
+  try {
+    const accounts = jmapClient.currentSession?.accounts ?? {};
+    const shared = jmapClient.getSubmissionAccountIds()
+      .filter((id) => id !== jmapClient.accountId && accounts[id]?.isPersonal === false);
+    if (shared.length === 0) return own;
+    const res = await jmapClient.request(
+      shared.map((accountId, i) => ['Identity/get', { accountId }, String(i)] as JMAPMethodCall),
+      USING,
+    );
+    const seen = new Set(own.map((identity) => identity.email.toLowerCase()));
+    const result = [...own];
+    shared.forEach((accountId, i) => {
+      const [name, body] = res.methodResponses.find(([, , callId]) => callId === String(i)) ?? [];
+      if (name !== 'Identity/get') return;
+      for (const identity of (body?.list ?? []) as Identity[]) {
+        const email = identity.email.toLowerCase();
+        if (seen.has(email)) continue;
+        seen.add(email);
+        result.push({ ...identity, mayDelete: false, sharedAccountId: accountId });
+      }
+    });
+    return result;
+  } catch (err) {
+    console.warn('[identity] could not read the identities of shared accounts', err);
+    return own;
+  }
+}
+
 export async function createIdentity(
   identity: Partial<Identity>,
 ): Promise<Identity> {

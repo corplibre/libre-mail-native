@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, Alert, Linking } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { ArrowDown, ArrowUp, Check, ChevronRight, ExternalLink, Plus, Star, Trash2, Users } from '../icons';
+import { ArrowDown, ArrowUp, Check, ChevronRight, ExternalLink, Mail, Plus, Star, Trash2, Users } from '../icons';
 import { SettingsSection, SettingItem } from './settings-section';
 import Button from '../Button';
 import { spacing, radius, typography, componentSizes, type ThemePalette } from '../../theme/tokens';
@@ -11,6 +11,7 @@ import { useAuthStore } from '../../stores/auth-store';
 import { useAccountStore } from '../../stores/account-store';
 import { useLocaleStore } from '../../stores/locale-store';
 import { useManagedAccountStore } from '../../stores/managed-account-store';
+import { useEmailStore } from '../../stores/email-store';
 import { usePolicyStore } from '../../stores/policy-store';
 import { setPendingSettingsTab } from '../../navigation/pending-settings-tab';
 import { sharedAccountSettingsTabs } from '../../lib/capabilities';
@@ -83,6 +84,15 @@ export function AccountSettings() {
   const manageShared = (account: { id: string; name: string }, firstTab: string) => {
     setManagedAccount(account);
     setPendingSettingsTab(firstTab);
+  };
+
+  // Open a shared mailbox's inbox in the mail view (the same as choosing it in the folder list of the menu).
+  const mailboxes = useEmailStore((st) => st.mailboxes);
+  const openSharedInbox = (accountId: string) => {
+    const inbox = mailboxes.find((m) => m.isShared && m.accountId === accountId && m.role === 'inbox');
+    if (!inbox) return;
+    void useEmailStore.getState().selectMailbox(inbox.id);
+    navigation.navigate('MainTabs');
   };
 
   const move = (id: string, delta: -1 | 1) => {
@@ -311,6 +321,17 @@ export function AccountSettings() {
                     <Text style={styles.rowName} numberOfLines={1}>{s.name}</Text>
                     <Text style={styles.rowSub}>{t('settings.account.shared_accounts.shared_label', 'Shared account')}</Text>
                   </View>
+                  {mailboxes.some((m) => m.isShared && m.accountId === s.id && m.role === 'inbox') && (
+                    <Pressable
+                      onPress={() => openSharedInbox(s.id)}
+                      hitSlop={8}
+                      style={styles.iconBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('settings.account.shared_accounts.open_inbox', 'Open inbox')}
+                    >
+                      <Mail size={16} color={c.primary} />
+                    </Pressable>
+                  )}
                   {firstTab && <ChevronRight size={16} color={c.mutedForeground} />}
                 </Pressable>
               );

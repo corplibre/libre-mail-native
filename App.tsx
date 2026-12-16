@@ -357,7 +357,8 @@ function MainTabsNavigator({ navigation }: NativeStackScreenProps<RootStackParam
           tabBarIcon: ({ color, size }) => <Calendar size={size} color={color} />,
           tabBarItemStyle: hasCalendar ? tabItemStyle : [tabItemStyle, disabledTabStyle],
           tabBarAccessibilityLabel: hasCalendar ? tabLabels.calendar : unavailable(tabLabels.calendar),
-          ...(calendarAllowed ? null : hiddenTab),
+          // Not offered by this server (Mailflare has no JMAP calendars/contacts/files yet): the tab is not shown, rather than shown dimmed.
+          ...(calendarAllowed && hasCalendar ? null : hiddenTab),
         }}
         listeners={{
           tabPress: (e) => {
@@ -374,7 +375,8 @@ function MainTabsNavigator({ navigation }: NativeStackScreenProps<RootStackParam
           tabBarIcon: ({ color, size }) => <BookUser size={size} color={color} />,
           tabBarItemStyle: hasContacts ? tabItemStyle : [tabItemStyle, disabledTabStyle],
           tabBarAccessibilityLabel: hasContacts ? tabLabels.contacts : unavailable(tabLabels.contacts),
-          ...(contactsAllowed ? null : hiddenTab),
+          // Not offered by this server (Mailflare has no JMAP calendars/contacts/files yet): the tab is not shown, rather than shown dimmed.
+          ...(contactsAllowed && hasContacts ? null : hiddenTab),
         }}
         listeners={{
           tabPress: (e) => {
@@ -391,7 +393,8 @@ function MainTabsNavigator({ navigation }: NativeStackScreenProps<RootStackParam
           tabBarIcon: ({ color, size }) => <HardDrive size={size} color={color} />,
           tabBarItemStyle: hasFiles ? tabItemStyle : [tabItemStyle, disabledTabStyle],
           tabBarAccessibilityLabel: hasFiles ? tabLabels.files : unavailable(tabLabels.files),
-          ...(filesAllowed ? null : hiddenTab),
+          // Not offered by this server (Mailflare has no JMAP calendars/contacts/files yet): the tab is not shown, rather than shown dimmed.
+          ...(filesAllowed && hasFiles ? null : hiddenTab),
         }}
         listeners={{
           tabPress: (e) => {
@@ -989,6 +992,7 @@ export default function App() {
             />
             <Stack.Screen name="GroupDetail" component={GroupDetailScreen} />
             <Stack.Screen name="Scheduled" getComponent={() => require('./src/screens/ScheduledScreen').default} />
+            <Stack.Screen name="RexApps" getComponent={() => require('./src/screens/RexAppsScreen').default} />
             <Stack.Screen
               name="AddAccount"
               options={{

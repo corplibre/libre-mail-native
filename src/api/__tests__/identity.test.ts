@@ -8,7 +8,7 @@ vi.mock('../jmap-client', () => ({
 }));
 
 import { jmapClient } from '../jmap-client';
-import { getIdentities, createIdentity, updateIdentity, deleteIdentity } from '../identity';
+import { getIdentities, getSenderIdentities, createIdentity, updateIdentity, deleteIdentity } from '../identity';
 
 const mockRequest = jmapClient.request as ReturnType<typeof vi.fn>;
 
@@ -75,5 +75,34 @@ describe('identity operations', () => {
       const call = mockRequest.mock.calls[0][0][0];
       expect(call[1].destroy).toEqual(['id-1']);
     });
+  });
+});
+
+describe('getSenderIdentities', () => {
+  const client = jmapClient as unknown as { currentSession: unknown; getSubmissionAccountIds: () => string[] };
+  const session = { accounts: { 'acc-1': { isPersonal: true }, box: { isPersonal: false }, other: { isPersonal: true } } };
+  const own = { id: 'id-1', name: 'Me', email: 'me@example.com' };
+  const ownAnswer = { methodResponses: [['Identity/get', { list: [own] }, '0']] };
+
+  beforeEach(() => {
+    client.currentSession = session;
+    client.getSubmissionAccountIds = () => ['acc-1', 'box', 'other'];
+  });
+
+  it('adds the addresses of shared accounts, without repeating the login’s own', async () => {
+    mockRequest.mockResolvedValueOnce(ownAnswer).mockResolvedValueOnce({
+      methodResponses: [['Identity/get', { list: [
+        { id: 's', name: 'Support', email: 'support@example.com' },
+        { id: 'dup', name: 'Me', email: 'ME@example.com' },
+      ] }, '0']],
+    });
+    const result = await getSenderIdentities();
+    expect(result.map((i) => [i.id, i.sharedAccountId])).toEqual([['id-1', undefined], ['s', 'box']]);
+    expect(mockRequest.mock.calls[1][0]).toEqual([['Identity/get', { accountId: 'box' }, '0']]);
+  });
+
+  it('keeps the login’s own when the shared ones cannot be read', async () => {
+    mockRequest.mockResolvedValueOnce(ownAnswer).mockRejectedValueOnce(new Error('offline'));
+    expect(await getSenderIdentities()).toEqual([own]);
   });
 });

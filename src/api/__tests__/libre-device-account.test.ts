@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const portal = { token: 'token-a', email: 'a@example.com', jmapUrl: 'https://mail.example.com/', expiresAt: 0 };
-vi.mock('../../lib/libre-account', () => ({ getLibreToken: vi.fn(async () => ({ ...portal })) }));
+vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, NativeModules: {} }));
+vi.mock('../../lib/libre-account', async (original) => ({
+  ...(await original<typeof import('../../lib/libre-account')>()),
+  getLibreToken: vi.fn(async () => ({ ...portal })),
+}));
 
-import { JMAPClient } from '../jmap-client';
+import { getLibreToken } from '../../lib/libre-account';
+import { JMAPClient, RefreshUnavailableError } from '../jmap-client';
 
 function signedIn(): JMAPClient {
   const client = new JMAPClient();
@@ -30,5 +35,15 @@ describe('device account token renewal', () => {
     expect(await client.forceRefreshToken()).toBe(false);
     await client.ensureFreshToken();
     expect(token(client)).toBe('token-a');
+  });
+
+  it('keeps the account when the portal could not renew just now', async () => {
+    vi.mocked(getLibreToken).mockRejectedValueOnce(Object.assign(new Error('offline'), { code: 'TOKEN_EXPIRED' }));
+    await expect(signedIn().forceRefreshToken()).rejects.toBeInstanceOf(RefreshUnavailableError);
+  });
+
+  it('ends the session when the portal has to sign in again', async () => {
+    vi.mocked(getLibreToken).mockRejectedValueOnce(Object.assign(new Error('revoked'), { code: 'NEEDS_SIGNIN' }));
+    expect(await signedIn().forceRefreshToken()).toBe(false);
   });
 });

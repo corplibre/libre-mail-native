@@ -1,0 +1,405 @@
+{
+  "spec": "rex-apps-directory",
+  "schema": 1,
+  "revision": "2026-12-16.12",
+  "note": "RE-X のアプリ全体で使う相互リンク一覧の正本（1か所）。Libre 専用ではない。区分の属性は sections（profile/source）で持ち、各行は section で区分に属する。仕様は design/rex-app-links.md。 launcherName／name は端末のランチャー表示名（接頭辞なしの機能名）。fullName は Play 掲載名・正式な製品名（Libre Corp - ○○）で、ストア等でのみ使う。 アイコンの実物は design/icons/<id>.png（各アプリの実アイコンを描画した 192px PNG。出所＝カタログ配布中の APK。viewer／scanner は未取得で、取得できるまで頭文字タイルで代替）。",
+  "apps": [
+    {
+      "id": "portal",
+      "order": 10,
+      "name": "ポータル",
+      "package": "info.re_x.libre.mdm",
+      "kind": "android",
+      "icon": "portal",
+      "section": "libre",
+      "fullName": "Libre Corp - Portal",
+      "launcherName": "ポータル",
+      "summary": "会社への登録と、アプリの配布を受け取ります",
+      "iconFile": "icons/portal.png"
+    },
+    {
+      "id": "mail",
+      "order": 20,
+      "name": "メール",
+      "package": "info.re_x.libre.mail",
+      "kind": "android",
+      "icon": "mail",
+      "section": "libre",
+      "fullName": "Libre Corp - Mail",
+      "launcherName": "メール",
+      "summary": "会社のメールを読み書きします",
+      "iconFile": "icons/mail.png"
+    },
+    {
+      "id": "vault",
+      "order": 30,
+      "name": "Vault",
+      "package": "com.x8bit.bitwarden",
+      "kind": "android",
+      "icon": "vault",
+      "thirdParty": true,
+      "section": "libre",
+      "summary": "パスワードを安全に保管して自動入力します",
+      "iconFile": "icons/vault.png"
+    },
+    {
+      "id": "phone",
+      "order": 40,
+      "name": "電話",
+      "package": "info.re_x.libre.rcs",
+      "kind": "android",
+      "icon": "phone",
+      "section": "libre",
+      "fullName": "Libre Corp - Call and Messages",
+      "launcherName": "電話",
+      "summary": "会社の電話番号で通話・メッセージを送受信します",
+      "iconFile": "icons/phone.png"
+    },
+    {
+      "id": "ptt",
+      "order": 50,
+      "name": "トランシーバー",
+      "package": "info.re_x.libre.ptt",
+      "kind": "android",
+      "icon": "ptt",
+      "section": "libre",
+      "fullName": "Libre Corp - PTT",
+      "launcherName": "トランシーバー",
+      "summary": "ボタンを押して話す、グループ通話です",
+      "iconFile": "icons/ptt.png"
+    },
+    {
+      "id": "vpn",
+      "order": 60,
+      "name": "VPN",
+      "package": "info.re_x.libre.vpn",
+      "kind": "android",
+      "icon": "vpn",
+      "section": "libre",
+      "fullName": "Libre Corp - VPN",
+      "launcherName": "VPN",
+      "summary": "会社のネットワークに安全につなぎます",
+      "iconFile": "icons/vpn.png"
+    },
+    {
+      "id": "fax",
+      "order": 70,
+      "name": "Fax",
+      "package": "info.re_x.libre.fax",
+      "kind": "android",
+      "icon": "fax",
+      "section": "libre",
+      "fullName": "Libre Corp - Fax",
+      "launcherName": "Fax",
+      "summary": "ファクスを送受信します",
+      "iconFile": "icons/fax.png"
+    },
+    {
+      "id": "tapsign",
+      "order": 80,
+      "name": "TapSign",
+      "package": "info.re_x.anydocs.signer",
+      "kind": "android",
+      "icon": "tapsign",
+      "section": "libre",
+      "summary": "書類に電子署名をします",
+      "iconFile": "icons/tapsign.png"
+    },
+    {
+      "id": "viewer",
+      "order": 90,
+      "name": "AnyDocs Viewer",
+      "package": "info.re_x.anydocs.viewer",
+      "kind": "android",
+      "icon": "viewer",
+      "section": "libre",
+      "summary": "書類を開いて読みます"
+    },
+    {
+      "id": "scanner",
+      "order": 100,
+      "name": "AnyDocs スキャナ",
+      "package": "info.re_x.anydocs.scanner",
+      "kind": "android",
+      "icon": "scanner",
+      "section": "libre",
+      "summary": "書類をスキャンして取り込みます"
+    },
+    {
+      "id": "files",
+      "order": 110,
+      "name": "ファイル",
+      "package": null,
+      "kind": "android",
+      "icon": "files",
+      "pending": "パッケージ未定（libre-files-client）",
+      "section": "libre"
+    },
+    {
+      "id": "badge",
+      "order": 120,
+      "name": "社員証",
+      "package": null,
+      "kind": "android",
+      "icon": "badge",
+      "pending": "パッケージ未定",
+      "section": "libre"
+    },
+    {
+      "id": "primo",
+      "order": 200,
+      "name": "primo",
+      "package": null,
+      "kind": "android",
+      "icon": "primo",
+      "section": "rex-other",
+      "thirdParty": false,
+      "playOnly": true,
+      "pending": "パッケージ要確認（lockTask に info.re_x.primo.terminal の記録あり。一般向け本体の applicationId は primo 担当に確認）"
+    },
+    {
+      "id": "orude",
+      "order": 210,
+      "name": "おるで",
+      "package": null,
+      "kind": "android",
+      "icon": "orude",
+      "section": "rex-other",
+      "thirdParty": false,
+      "playOnly": true,
+      "pending": "パッケージ未確認（おるで担当に確認）"
+    },
+    {
+      "id": "gis",
+      "order": 220,
+      "name": "GISソリューション",
+      "kind": "group",
+      "icon": "gis",
+      "section": "rex-other",
+      "children": [
+        {
+          "id": "driver",
+          "order": 10,
+          "name": "代行運転",
+          "package": null,
+          "kind": "android",
+          "icon": "driver",
+          "playOnly": true,
+          "pending": "パッケージ未確認（担当に確認）"
+        },
+        {
+          "id": "medical",
+          "order": 20,
+          "name": "病院・診療所",
+          "package": "info.re_x.medical_sight",
+          "kind": "android",
+          "icon": "medical",
+          "playOnly": true
+        },
+        {
+          "id": "pet",
+          "order": 30,
+          "name": "ペット施設",
+          "package": "info.re_x.animal_life",
+          "kind": "android",
+          "icon": "pet",
+          "playOnly": true,
+          "pending": "アプリ名・用途を担当に確認（animal_life をペット施設と推定）"
+        },
+        {
+          "id": "onsen",
+          "order": 40,
+          "name": "温浴",
+          "package": "info.re_x.onsen_facilities",
+          "kind": "android",
+          "icon": "onsen",
+          "playOnly": true
+        },
+        {
+          "id": "hydrogen",
+          "order": 50,
+          "name": "水素ステーション",
+          "package": "info.re_x.hydrogen_stations",
+          "kind": "android",
+          "icon": "hydrogen",
+          "playOnly": true
+        },
+        {
+          "id": "michinoeki",
+          "order": 60,
+          "name": "道の駅",
+          "package": "info.re_x.motor_park",
+          "kind": "android",
+          "icon": "michinoeki",
+          "playOnly": true,
+          "pending": "motor_park を道の駅と推定。担当に確認"
+        }
+      ],
+      "path": "rex-other > gis",
+      "childrenOrderRule": "地図系の並びは user の挙げた順（代行運転→病院・診療所→ペット施設→温浴→水素ステーション→道の駅）で固定。新しい地図系アプリは末尾に足す"
+    },
+    {
+      "id": "photousb",
+      "order": 230,
+      "name": "写真USB保存",
+      "package": "info.re_x.photo_usb",
+      "kind": "android",
+      "icon": "photousb",
+      "section": "rex-other",
+      "thirdParty": false,
+      "playOnly": true
+    },
+    {
+      "id": "cleaner",
+      "order": 240,
+      "name": "スマホクリーナー",
+      "package": "info.re_x.smartphone_cleaner",
+      "kind": "android",
+      "icon": "cleaner",
+      "section": "rex-other",
+      "thirdParty": false,
+      "playOnly": true
+    }
+  ],
+  "sections": [
+    {
+      "id": "libre",
+      "title": "Libre アプリ",
+      "order": 1,
+      "profile": "same",
+      "source": "catalog",
+      "note": "仕事用スイート。呼び出し側と同じプロファイルのアプリだけを開く。未導入は Portal の会社のアプリ画面へ"
+    },
+    {
+      "id": "rex-other",
+      "title": "RE-X のその他のアプリ",
+      "order": 2,
+      "profile": "any",
+      "source": "store",
+      "note": "一般向け（ストアの『このデベロッパーのその他のアプリ』と同じ位置づけ）。個人側にある場合もあり、越境して開かない。未導入はストアへ"
+    }
+  ],
+  "nameTable": {
+    "note": "表示名の対応表（正本）。launcher＝端末のランチャー名、catalog＝MDMカタログ／store-portal の表示名、directory＝相互リンク一覧の表示名、official＝Play掲載名・アプリ内正式表記・外向け資料（変更なし）。日本向けは日本語名、英語の機能名は使わない。",
+    "rows": [
+      {
+        "id": "portal",
+        "package": "info.re_x.libre.mdm",
+        "launcher": "ポータル",
+        "catalog": "ポータル",
+        "directory": "ポータル",
+        "official": "Libre Corp - Portal",
+        "status": "確定"
+      },
+      {
+        "id": "mail",
+        "package": "info.re_x.libre.mail",
+        "launcher": "メール",
+        "catalog": "メール",
+        "directory": "メール",
+        "official": "Libre Corp - Mail",
+        "status": "確定"
+      },
+      {
+        "id": "phone",
+        "package": "info.re_x.libre.rcs",
+        "launcher": "電話",
+        "catalog": "電話",
+        "directory": "電話",
+        "official": "Libre Corp - Call and Messages",
+        "status": "確定（Messages は別行にする場合「メッセージ」。現状は1パッケージで通話とメッセージを兼ねる）"
+      },
+      {
+        "id": "messages",
+        "package": null,
+        "launcher": "メッセージ",
+        "catalog": "メッセージ",
+        "directory": "メッセージ",
+        "official": "Libre Corp - Messages",
+        "status": "確定（別アプリとして並べる時に使う。package 未定のため一覧には未掲載）"
+      },
+      {
+        "id": "ptt",
+        "package": "info.re_x.libre.ptt",
+        "launcher": "トランシーバー",
+        "catalog": "トランシーバー",
+        "directory": "トランシーバー",
+        "official": "Libre Corp - PTT",
+        "status": "確定（PTT は内部名・パッケージ名のみ）"
+      },
+      {
+        "id": "vpn",
+        "package": "info.re_x.libre.vpn",
+        "launcher": "VPN",
+        "catalog": "VPN",
+        "directory": "VPN",
+        "official": "Libre Corp - VPN",
+        "status": "当面そのまま"
+      },
+      {
+        "id": "fax",
+        "package": "info.re_x.libre.fax",
+        "launcher": "Fax",
+        "catalog": "Fax",
+        "directory": "Fax",
+        "official": "Libre Corp - Fax",
+        "status": "当面そのまま"
+      },
+      {
+        "id": "vault",
+        "package": "com.x8bit.bitwarden",
+        "launcher": "Bitwarden（アプリ本体の名前。変更不可）",
+        "catalog": "Vault",
+        "directory": "Vault",
+        "official": "（Bitwarden 公式の掲載。当方の名前は付かない）",
+        "status": "**未決**：日本語名の候補「パスワード」。決まるまで「Vault」"
+      },
+      {
+        "id": "tapsign",
+        "package": "info.re_x.anydocs.signer",
+        "launcher": "TapSign by RE-X",
+        "catalog": "TapSign",
+        "directory": "TapSign",
+        "official": "TapSign by RE-X",
+        "status": "製品名のまま"
+      },
+      {
+        "id": "viewer",
+        "package": "info.re_x.anydocs.viewer",
+        "launcher": "AnyDocs Viewer",
+        "catalog": "AnyDocs Viewer",
+        "directory": "AnyDocs Viewer",
+        "official": "AnyDocs Viewer",
+        "status": "製品名のまま"
+      },
+      {
+        "id": "scanner",
+        "package": "info.re_x.anydocs.scanner",
+        "launcher": "スキャナ by AnyDocs",
+        "catalog": "AnyDocs スキャナ",
+        "directory": "AnyDocs スキャナ",
+        "official": "スキャナ by AnyDocs",
+        "status": "製品名のまま"
+      },
+      {
+        "id": "files",
+        "package": null,
+        "launcher": "（システム側のファイル）",
+        "catalog": "ファイル",
+        "directory": "ファイル",
+        "official": "—",
+        "status": "package 未定"
+      },
+      {
+        "id": "badge",
+        "package": null,
+        "launcher": "—",
+        "catalog": "社員証",
+        "directory": "社員証",
+        "official": "—",
+        "status": "package 未定"
+      }
+    ],
+    "playJa": "日本向け Play 掲載名の日本語化は**当面不要**（配布は MDM 経由が主で、Play 掲載は検索・識別のため正式名「Libre Corp - ○○」のまま）。やるなら ja-JP の掲載タイトルのみ「Libre Corp - 電話」のように接頭辞を残して機能名だけ日本語にする案（user 判断）。"
+  }
+}

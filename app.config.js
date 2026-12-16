@@ -28,6 +28,11 @@ const APPLE_TEAM_ID = process.env.APPLE_TEAM_ID || '8ZANF9LQ39';
 // Which APNs host the device tokens belong to: TestFlight and App Store builds
 // use production, simulators and development builds the sandbox.
 const APS_ENVIRONMENT = process.env.APS_ENVIRONMENT === 'development' ? 'development' : 'production';
+// iOS build for the Libre Corp suite: its own bundle id (set APPLE_TEAM_ID to
+// the team that also signs the Libre Corp portal) and the device account the
+// portal shares through the keychain (plugins/ios-libre-account). Android has
+// that account in every build.
+const LIBRE_VARIANT = process.env.LIBRE_VARIANT === '1';
 
 module.exports = {
   expo: {
@@ -55,7 +60,7 @@ module.exports = {
     },
     ios: {
       supportsTablet: true,
-      bundleIdentifier: 'org.bulwarkmail.mobile',
+      bundleIdentifier: LIBRE_VARIANT ? 'info.re-x.libre.mail' : 'org.bulwarkmail.mobile',
       buildNumber: IOS_BUILD_NUMBER,
       config: {
         // Apple's ITSAppUsesNonExemptEncryption is NO when the encryption is
@@ -115,6 +120,7 @@ module.exports = {
         },
       ],
       ['./plugins/ios-push', { apsEnvironment: APS_ENVIRONMENT, teamId: APPLE_TEAM_ID }],
+      ...(LIBRE_VARIANT ? [['./plugins/ios-libre-account', { teamId: APPLE_TEAM_ID }]] : []),
       // TLS client certificates (#3): the iOS side of src/lib/client-cert.ts.
       './plugins/ios-client-cert',
       // The iOS inbox widget (WidgetKit); src/widgets/ios.ts feeds it.

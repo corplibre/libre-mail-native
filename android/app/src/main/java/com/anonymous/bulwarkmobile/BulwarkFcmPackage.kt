@@ -17,6 +17,7 @@ class BulwarkFcmPackage : ReactPackage {
             add(BulwarkWidgetsModule(reactContext))
             add(BulwarkPdfModule(reactContext))
             add(BulwarkBuildModule(reactContext))
+            add(RexAppsModule(reactContext))
             add(BulwarkPointerModule(reactContext))
             add(LibreAccountModule(reactContext))
             add(ManagedConfigModule(reactContext))

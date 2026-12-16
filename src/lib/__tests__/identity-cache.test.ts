@@ -44,7 +44,7 @@ describe('composer identities', () => {
 
   it('is read again by the composer when the connection or the session comes back', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../screens/ComposeScreen.tsx'), 'utf8');
-    expect(src).toMatch(/loadComposerIdentities\(login, \(\) => getIdentities\(\)\)/);
+    expect(src).toMatch(/loadComposerIdentities\(login, \(\) => getSenderIdentities\(\)\)/);
     expect(src).toMatch(/\}, \[online, sessionUp, identitiesFresh\]\);/);
   });
 });

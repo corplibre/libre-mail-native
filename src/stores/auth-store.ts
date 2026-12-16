@@ -1,4 +1,4 @@
-import { libreAccountName } from '../lib/libre-account';
+import { readLibreAccountName } from '../lib/libre-account';
 import { forgetCachedIdentities } from '../lib/identity-cache';
 import { clearRescuedDrafts } from '../lib/compose-rescue';
 import { clearAppCookies } from '../lib/app-cookies';
@@ -94,7 +94,8 @@ export interface ReauthTarget {
   accountId: string;
   serverUrl: string;
   username: string;
-  method: 'password' | 'oauth' | 'token';
+  /** 'device': the Libre Corp account, signed in to again through the portal. */
+  method: 'password' | 'oauth' | 'token' | 'device';
 }
 
 export interface AuthState {
@@ -277,7 +278,9 @@ async function reauthTargetFor(accountId: string): Promise<ReauthTarget | null> 
   const entry = useAccountStore.getState().getAccountById(accountId);
   if (!entry) return null;
   const creds = await jmapClient.getStoredCredentials(accountId).catch(() => null);
-  const method: ReauthTarget['method'] = creds?.accessToken ? (creds.tokenEndpoint ? 'oauth' : 'token') : 'password';
+  const method: ReauthTarget['method'] = creds?.deviceAccount
+    ? 'device'
+    : creds?.accessToken ? (creds.tokenEndpoint ? 'oauth' : 'token') : 'password';
   return { accountId, serverUrl: entry.serverUrl, username: creds?.username || entry.username, method };
 }
 
@@ -807,7 +810,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   checkDeviceAccount: async () => {
     if (!get().isAuthenticated || !jmapClient.usesDeviceAccount) return;
-    if ((await libreAccountName()) !== jmapClient.deviceAccountEmail) await get().logout();
+    const name = await readLibreAccountName();
+    if (name !== undefined && name !== jmapClient.deviceAccountEmail) await get().logout();
   },
 
   loginWithToken: async (serverUrl, typedToken, opts) => {

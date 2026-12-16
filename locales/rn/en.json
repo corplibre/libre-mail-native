@@ -871,7 +871,8 @@
       "camera_disabled": "Camera access is disabled. Enable it in Settings to scan a sign-in QR code.",
       "camera_needed": "Bulwark Mail needs camera access to scan a sign-in QR code.",
       "cancel_sign_in": "Cancel sign-in",
-      "choose_subtitle": "Choose how you'd like to sign in.",
+      "choose_subtitle": "Sign in to your work mail.",
+      "other_ways": "Other ways to sign in",
       "confirm_check": "Check this looks right",
       "confirm_found": "Found your mail server",
       "confirm_subtitle": "Next you'll sign in on your provider's own page.",
@@ -1159,7 +1160,10 @@
         "limit": "Maximum of {count} accounts reached."
       },
       "shared_accounts": {
-        "description_manage": "Group and shared accounts you can read through this account. Select one to manage its filters and vacation responder."
+        "description_manage": "Shared and group mailboxes you can use. To read or send from one, open the menu (≡) and tap it in the folder list, or use the mail icon here. The row itself sets that mailbox's filters and vacation responder.",
+        "title": "Shared mailboxes",
+        "open_inbox": "Open inbox",
+        "shared_label": "Shared mailbox"
       },
       "unknown": "Unknown"
     },
@@ -2178,5 +2182,20 @@
       "unsupported": "Vacation replies aren't available",
       "until": "Until {date}"
     }
+  },
+  "rex_apps": {
+    "button": "Apps",
+    "title": "RE-X apps",
+    "current": "Open now",
+    "install": "Install",
+    "close": "Close",
+    "open_store": "Open the store",
+    "portal_missing_title": "Company apps are not available",
+    "portal_missing": "Portal is not installed in this profile.",
+    "open_failed": "This app could not be opened.",
+    "store_failed_title": "Cannot open the store",
+    "store_failed": "The store could not be opened on this device.",
+    "work_profile_missing": "This profile does not have it. If it is installed on your personal side, open it from the personal home screen. To install it here, open the store.",
+    "work_store_blocked": "This company device cannot install it."
   }
 }
