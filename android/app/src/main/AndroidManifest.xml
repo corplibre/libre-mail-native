@@ -42,7 +42,6 @@
     <package android:name="info.re_x.photo_usb"/>
     <package android:name="info.re_x.smartphone_cleaner"/>
     <!-- rex-apps:queries:end -->
-    <package android:name="info.re_x.libre.portal"/>
     <intent>
       <action android:name="android.intent.action.VIEW"/>
       <category android:name="android.intent.category.BROWSABLE"/>

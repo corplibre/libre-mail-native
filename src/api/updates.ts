@@ -1,4 +1,5 @@
-export const UPDATE_REPO = 'bulwarkmail/native';
+// libre: updates come through the MDM catalog; never ask the upstream project.
+export const UPDATE_REPO: string = '';
 
 export interface ReleaseAsset {
   name: string;
@@ -119,6 +120,7 @@ export function stripMarkdown(body: string): string {
 }
 
 export async function fetchLatestRelease(repo: string = UPDATE_REPO): Promise<LatestRelease | null> {
+  if (!repo) return null;
   const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
     headers: { Accept: 'application/vnd.github+json' },
   });
