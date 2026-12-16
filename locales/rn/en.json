@@ -1160,7 +1160,10 @@
         "limit": "Maximum of {count} accounts reached."
       },
       "shared_accounts": {
-        "description_manage": "Group and shared accounts you can read through this account. Select one to manage its filters and vacation responder."
+        "description_manage": "Shared and group mailboxes you can use. To read or send from one, open the menu (≡) and tap it in the folder list, or use the mail icon here. The row itself sets that mailbox's filters and vacation responder.",
+        "title": "Shared mailboxes",
+        "open_inbox": "Open inbox",
+        "shared_label": "Shared mailbox"
       },
       "unknown": "Unknown"
     },
