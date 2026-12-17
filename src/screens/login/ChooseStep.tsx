@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet, Image } from 'react-native';
 import { QrCode, Mail, Plus, Server } from '../../components/icons';
 import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
-import { useColors, useResolvedTheme } from '../../theme/colors';
+import { useColors } from '../../theme/colors';
 import type { AccountEntry } from '../../stores/account-store';
 import { getAccountInitials } from '../../lib/avatar-utils';
 import { accountRowText, serverHostLabel } from '../../lib/account-utils';
@@ -11,10 +11,7 @@ import OptionTile from './OptionTile';
 import LoginNotice from './LoginNotice';
 import { useLocaleStore } from '../../stores/locale-store';
 
-// The white mark disappears on the light palette, so pick per theme. `require`
-// can't take an expression, hence the pair.
-const LOGO_LIGHT = require('../../../assets/logos/Bulwark Logo Dark.png');
-const LOGO_DARK = require('../../../assets/logos/Bulwark Logo White.png');
+const LOGO = require('../../../assets/logos/mail.png');
 
 interface ChooseStepProps {
   isAddMode: boolean;
@@ -58,7 +55,6 @@ export default function ChooseStep({
   disabled = false,
 }: ChooseStepProps) {
   const c = useColors();
-  const theme = useResolvedTheme();
   const styles = React.useMemo(() => makeStyles(c), [c]);
   const t = useLocaleStore((s) => s.t);
   const hasKnownServer = isAddMode && knownServerUrls.length > 0;
@@ -75,7 +71,7 @@ export default function ChooseStep({
       ) : (
         <View style={styles.branding}>
           <Image
-            source={theme === 'light' ? LOGO_LIGHT : LOGO_DARK}
+            source={LOGO}
             style={styles.logo}
             resizeMode="contain"
           />
