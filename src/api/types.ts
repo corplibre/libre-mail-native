@@ -188,6 +188,8 @@ export type NameComponentKind =
 export interface NameComponent {
   kind: NameComponentKind | string;
   value: string;
+  /** How the value is read (RFC 9553), e.g. kana. */
+  phonetic?: string;
 }
 
 export interface ContactName {

@@ -31,7 +31,7 @@ import {
   getContactDisplayName,
   getContactKeywords,
   getContactPrimaryEmail,
-  getContactSortName,
+  getContactSortKey,
   isGroup,
   matchesContactSearch,
 } from '../lib/contact-utils';
@@ -1339,10 +1339,10 @@ export function sortContactsByDisplayName(contacts: ContactCard[]): ContactCard[
 // up per comparison, which made a large address book slow to sort (PF10).
 const contactNameCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
 
-/** Contact list order: by display name, or surname first with `byLastName` (#963). */
+/** Contact list order: by reading where a card has one, else by display name; surname first with `byLastName` (#963). */
 export function sortContactsByName(contacts: ContactCard[], byLastName: boolean): ContactCard[] {
   // Work out each sort name once instead of twice per comparison.
-  const keyed = contacts.map((contact) => ({ contact, key: getContactSortName(contact, byLastName) }));
+  const keyed = contacts.map((contact) => ({ contact, key: getContactSortKey(contact, byLastName) }));
   keyed.sort((a, b) => contactNameCollator.compare(a.key, b.key));
   return keyed.map((entry) => entry.contact);
 }

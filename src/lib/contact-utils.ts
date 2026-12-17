@@ -68,6 +68,52 @@ export function getContactSortName(contact: ContactCard, byLastName: boolean): s
   return display;
 }
 
+/** Kana brought to one form: half width to full width, katakana to hiragana. */
+function toHiragana(value: string): string {
+  return value
+    .normalize('NFKC')
+    .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+}
+
+/**
+ * How the name is read (JSContact `phonetic`), in the order the list shows the
+ * name's parts; '' when the card carries none. A part without a reading of its
+ * own keeps its written form.
+ */
+export function getContactReading(contact: ContactCard, byLastName: boolean): string {
+  const components = contact.name?.components ?? [];
+  if (!components.some((c) => c.phonetic)) return '';
+  const read = (...kinds: string[]) =>
+    components.filter((c) => kinds.includes(c.kind)).map((c) => c.phonetic || c.value).join(' ');
+  const given = read('given');
+  const surname = read('surname', 'surname2');
+  const parts = byLastName ? [surname, given] : [given, surname];
+  return toHiragana(parts.filter(Boolean).join(' ')).trim();
+}
+
+/** What the contact list is ordered and sectioned by: the reading when there is one (五十音), else the sort name. */
+export function getContactSortKey(contact: ContactCard, byLastName: boolean): string {
+  return getContactReading(contact, byLastName) || getContactSortName(contact, byLastName);
+}
+
+// The first hiragana of each 五十音 row; a kana belongs to the last row starting at or before it.
+const KANA_ROWS = ['ぁ', 'か', 'さ', 'た', 'な', 'は', 'ま', 'ゃ', 'ら', 'ゎ'];
+const KANA_ROW_TITLES = ['あ', 'か', 'さ', 'た', 'な', 'は', 'ま', 'や', 'ら', 'わ'];
+
+/** The list section of a sort key: its 五十音 row for kana, its first letter for other scripts, '#' for the rest. */
+export function getContactSectionTitle(sortKey: string): string {
+  const first = Array.from(toHiragana(sortKey.trim()))[0] || '#';
+  // Without its voicing mark が is か.
+  const base = first.normalize('NFD')[0];
+  if (base >= 'ぁ' && base <= 'ゖ') {
+    let row = 0;
+    while (row + 1 < KANA_ROWS.length && base >= KANA_ROWS[row + 1]) row++;
+    return KANA_ROW_TITLES[row];
+  }
+  const letter = first.toLocaleUpperCase();
+  return /\p{L}/u.test(letter) ? letter : '#';
+}
+
 export function getContactPrimaryEmail(contact: ContactCard): string {
   if (!contact.emails) return '';
   const entries = Object.values(contact.emails);
@@ -422,6 +468,9 @@ export function matchesContactSearch(contact: ContactCard, query: string): boole
   if (!query) return true;
   const q = query.toLowerCase();
   if (getContactDisplayName(contact).toLowerCase().includes(q)) return true;
+  // By reading, however the kana is typed and spaced.
+  const kana = toHiragana(q).replace(/\s+/g, '');
+  if (kana && [false, true].some((byLast) => getContactReading(contact, byLast).toLowerCase().replace(/\s+/g, '').includes(kana))) return true;
   if (contact.emails) {
     for (const e of Object.values(contact.emails)) {
       if (e.address?.toLowerCase().includes(q)) return true;

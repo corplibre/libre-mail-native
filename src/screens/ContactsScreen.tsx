@@ -37,7 +37,7 @@ import {
   selectUncategorized,
   type ContactCategory,
 } from '../stores/contacts-store';
-import { getContactDisplayName, getContactSortName, isGroup, matchesContactSearch } from '../lib/contact-utils';
+import { getContactDisplayName, getContactSectionTitle, getContactSortKey, isGroup, matchesContactSearch } from '../lib/contact-utils';
 import { contactsToVCard } from '../lib/vcard';
 import { inlineContactMediaForExport } from '../lib/contact-media';
 import {
@@ -73,12 +73,10 @@ function groupContacts(sorted: ContactCard[], byLastName: boolean): Section[] {
   for (const c of sorted) {
     // Sections follow the sort name, so with "sort by last name" Alice Smith
     // files under S.
-    const name = getContactSortName(c, byLastName).trim();
-    // Any letter (Ä, É, Ł, 王…) gets its own section like the webmail; only
-    // digits and symbols fall into "#". Hermes supports Unicode property escapes.
-    const first = Array.from(name)[0] || '#';
-    const letter = first.toLocaleUpperCase();
-    const key = /\p{L}/u.test(letter) ? letter : '#';
+    const name = getContactSortKey(c, byLastName);
+    // Any letter (Ä, É, Ł, 王…) gets its own section like the webmail, kana by
+    // its 五十音 row; only digits and symbols fall into "#".
+    const key = getContactSectionTitle(name);
     if (!groups[key]) groups[key] = [];
     groups[key].push(c);
   }

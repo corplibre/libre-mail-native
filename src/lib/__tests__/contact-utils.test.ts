@@ -11,6 +11,10 @@ import {
   normalizeContactPhotoUri,
   partialDateToString,
   stringToPartialDate,
+  getContactReading,
+  getContactSectionTitle,
+  getContactSortKey,
+  matchesContactSearch,
 } from '../contact-utils';
 import type { ContactCard } from '../../api/types';
 
@@ -211,5 +215,34 @@ describe('getContactSortName (#963)', () => {
   it('falls back to the display name for a given-only name (e.g. a group)', () => {
     const c = make({ kind: 'group', name: { components: [{ kind: 'given', value: 'Team' }], isOrdered: true } });
     expect(getContactSortName(c, true)).toBe('Team');
+  });
+});
+
+describe('contact readings (ふりがな)', () => {
+  const sato = {
+    id: 's',
+    name: { components: [{ kind: 'surname', value: '佐藤', phonetic: 'サトウ' }, { kind: 'given', value: '花子', phonetic: 'はなこ' }] },
+  } as unknown as ContactCard;
+
+  it('reads the parts in the order the list shows them', () => {
+    expect(getContactReading(sato, false)).toBe('はなこ さとう');
+    expect(getContactReading(sato, true)).toBe('さとう はなこ');
+    expect(getContactSortKey(sato, true)).toBe('さとう はなこ');
+  });
+
+  it('keeps the written sort name without a reading', () => {
+    const plain = { id: 'p', name: { full: 'Anna Berg' } } as unknown as ContactCard;
+    expect(getContactReading(plain, false)).toBe('');
+    expect(getContactSortKey(plain, true)).toBe('Berg, Anna');
+  });
+
+  it('finds a name by its reading in any kana form', () => {
+    for (const query of ['さとう', 'サトウ', 'ｻﾄｳﾊﾅｺ', 'はなこ さとう']) expect(matchesContactSearch(sato, query)).toBe(true);
+    expect(matchesContactSearch(sato, 'すずき')).toBe(false);
+  });
+
+  it('files kana under its 五十音 row and other scripts under their letter', () => {
+    const rows = ['あおき', 'うえだ', 'ゔぃら', 'がとう', 'じろう', 'どい', 'ぱく', 'よしだ', 'ろく', 'わだ', 'ワダ', 'alice', '王', '42'];
+    expect(rows.map(getContactSectionTitle)).toEqual(['あ', 'あ', 'あ', 'か', 'さ', 'た', 'は', 'や', 'ら', 'わ', 'わ', 'A', '王', '#']);
   });
 });

@@ -970,6 +970,21 @@ describe('sortContactsByName (#963)', () => {
   });
 });
 
+describe('contact list order by reading', () => {
+  const read = (id: string, value: string, phonetic?: string) =>
+    card(id, { name: { components: [{ kind: 'surname', value, ...(phonetic ? { phonetic } : {}) }] } });
+  const contacts = [
+    read('watanabe', '渡辺 三郎', 'ワタナベ サブロウ'),
+    read('aoki', '青木 一子', 'あおき かずこ'),
+    read('sato', '佐藤 花子', 'ｻﾄｳ ﾊﾅｺ'),
+  ];
+
+  it('orders by 五十音 reading, not by the written name', () => {
+    expect(sortContactsByName(contacts, false).map((c) => c.id)).toEqual(['aoki', 'sato', 'watanabe']);
+    expect(sortContactsByName(contacts, true).map((c) => c.id)).toEqual(['aoki', 'sato', 'watanabe']);
+  });
+});
+
 describe('selectCreateTargetBookId', () => {
   const books = [
     { id: 'personal', name: 'Personal', isDefault: true },
