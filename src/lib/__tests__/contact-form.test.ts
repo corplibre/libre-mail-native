@@ -455,3 +455,16 @@ describe('contact form save keeps what the form does not show', () => {
     expect(patch.nicknames).toEqual({ n1: { name: 'Newbie' } });
   });
 });
+
+describe('readings through the edit form', () => {
+  const card = {
+    id: 'r',
+    name: { components: [{ kind: 'given', value: '花子', phonetic: 'ハナコ' }, { kind: 'surname', value: '佐藤', phonetic: 'サトウ' }], full: '花子 佐藤' },
+  } as unknown as ContactCard;
+
+  it('keeps the reading of a part left as it was and drops that of a rewritten one', () => {
+    const form = contactToForm(card, []);
+    const patch = formToPatch({ ...form, surname: '鈴木', full: '' }, card, false, [card]);
+    expect(patch.name?.components).toEqual([{ kind: 'given', value: '花子', phonetic: 'ハナコ' }, { kind: 'surname', value: '鈴木' }]);
+  });
+});

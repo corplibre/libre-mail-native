@@ -224,8 +224,8 @@ describe('contact readings (ふりがな)', () => {
     name: { components: [{ kind: 'surname', value: '佐藤', phonetic: 'サトウ' }, { kind: 'given', value: '花子', phonetic: 'はなこ' }] },
   } as unknown as ContactCard;
 
-  it('reads the parts in the order the list shows them', () => {
-    expect(getContactReading(sato, false)).toBe('はなこ さとう');
+  it('puts the family name first for a kana reading, whatever the list shows', () => {
+    expect(getContactReading(sato, false)).toBe('さとう はなこ');
     expect(getContactReading(sato, true)).toBe('さとう はなこ');
     expect(getContactSortKey(sato, true)).toBe('さとう はなこ');
   });
@@ -244,5 +244,13 @@ describe('contact readings (ふりがな)', () => {
   it('files kana under its 五十音 row and other scripts under their letter', () => {
     const rows = ['あおき', 'うえだ', 'ゔぃら', 'がとう', 'じろう', 'どい', 'ぱく', 'よしだ', 'ろく', 'わだ', 'ワダ', 'alice', '王', '42'];
     expect(rows.map(getContactSectionTitle)).toEqual(['あ', 'あ', 'あ', 'か', 'さ', 'た', 'は', 'や', 'ら', 'わ', 'わ', 'A', '王', '#']);
+  });
+});
+
+describe('readings on personal cards', () => {
+  it('keeps the order of the name for a reading that is not kana', () => {
+    const card = { id: 'x', name: { components: [{ kind: 'given', value: 'Siobhan', phonetic: 'Shivawn' }, { kind: 'surname', value: 'Kelly' }] } } as unknown as ContactCard;
+    expect(getContactReading(card, false)).toBe('Shivawn Kelly');
+    expect(getContactReading(card, true)).toBe('Kelly Shivawn');
   });
 });

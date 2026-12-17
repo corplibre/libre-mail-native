@@ -712,6 +712,16 @@ describe('contacts-store', () => {
       ]);
     });
 
+    it('finds recipients by reading and gives them in 五十音 order', () => {
+      const person = (id: string, surname: string, phonetic: string) =>
+        card(id, { name: { components: [{ kind: 'surname', value: surname, phonetic }] }, emails: { e: { address: `${id}@x.com` } } });
+      useContactsStore.setState({ contacts: [person('watanabe', '渡辺', 'ワタナベ'), person('aoki', '青木', 'アオキ'), person('sato', '佐藤', 'サトウ')], recentRecipients: [] });
+      const emails = (q: string, limit?: number) => useContactsStore.getState().getAutocomplete(q, limit).map((r) => r.email);
+      expect(emails('さと')).toEqual(['sato@x.com']);
+      expect(emails('x.com')).toEqual(['aoki@x.com', 'sato@x.com', 'watanabe@x.com']);
+      expect(emails('x.com', 1)).toEqual(['aoki@x.com']);
+    });
+
     it('loadRecentRecipients is a no-op once loaded', async () => {
       mockQueryRecent.mockResolvedValue([]);
       await useContactsStore.getState().loadRecentRecipients('sent-1');

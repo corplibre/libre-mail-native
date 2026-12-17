@@ -75,20 +75,34 @@ function toHiragana(value: string): string {
     .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 }
 
+/** The readings of the given and family name, each part without one keeping its written form; null without any. */
+function readingParts(contact: ContactCard): { given: string; surname: string } | null {
+  const components = contact.name?.components ?? [];
+  if (!components.some((c) => c.phonetic)) return null;
+  const read = (...kinds: string[]) =>
+    toHiragana(components.filter((c) => kinds.includes(c.kind)).map((c) => c.phonetic || c.value).filter(Boolean).join(' ')).trim();
+  return { given: read('given'), surname: read('surname', 'surname2') };
+}
+
 /**
- * How the name is read (JSContact `phonetic`), in the order the list shows the
- * name's parts; '' when the card carries none. A part without a reading of its
- * own keeps its written form.
+ * How the name is read (JSContact `phonetic`), to order by; '' when the card
+ * carries none. A kana reading puts the family name first (五十音順), whatever
+ * the list shows; other readings follow the order of the name's parts.
  */
 export function getContactReading(contact: ContactCard, byLastName: boolean): string {
-  const components = contact.name?.components ?? [];
-  if (!components.some((c) => c.phonetic)) return '';
-  const read = (...kinds: string[]) =>
-    components.filter((c) => kinds.includes(c.kind)).map((c) => c.phonetic || c.value).join(' ');
-  const given = read('given');
-  const surname = read('surname', 'surname2');
-  const parts = byLastName ? [surname, given] : [given, surname];
-  return toHiragana(parts.filter(Boolean).join(' ')).trim();
+  const parts = readingParts(contact);
+  if (!parts) return '';
+  const kana = /[ぁ-ゖ]/.test(parts.surname + parts.given);
+  return (byLastName || kana ? [parts.surname, parts.given] : [parts.given, parts.surname]).filter(Boolean).join(' ');
+}
+
+/** Whether what was typed is part of the reading: any kana form, spaced or not, either name first. */
+export function matchesContactReading(contact: ContactCard, query: string): boolean {
+  const parts = readingParts(contact);
+  const squash = (value: string) => toHiragana(value).toLowerCase().replace(/\s+/g, '');
+  const wanted = squash(query);
+  if (!parts || !wanted) return false;
+  return [parts.surname + parts.given, parts.given + parts.surname].some((reading) => squash(reading).includes(wanted));
 }
 
 /** What the contact list is ordered and sectioned by: the reading when there is one (五十音), else the sort name. */
@@ -468,9 +482,7 @@ export function matchesContactSearch(contact: ContactCard, query: string): boole
   if (!query) return true;
   const q = query.toLowerCase();
   if (getContactDisplayName(contact).toLowerCase().includes(q)) return true;
-  // By reading, however the kana is typed and spaced.
-  const kana = toHiragana(q).replace(/\s+/g, '');
-  if (kana && [false, true].some((byLast) => getContactReading(contact, byLast).toLowerCase().replace(/\s+/g, '').includes(kana))) return true;
+  if (matchesContactReading(contact, q)) return true;
   if (contact.emails) {
     for (const e of Object.values(contact.emails)) {
       if (e.address?.toLowerCase().includes(q)) return true;
