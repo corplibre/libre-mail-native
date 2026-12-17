@@ -34,6 +34,8 @@ import {
   getContactSortKey,
   isGroup,
   matchesContactSearch,
+  matchesContactReading,
+  getContactReading,
 } from '../lib/contact-utils';
 import { sanitizeDisplayName, splitMailbox } from '../lib/rfc5322-mailbox';
 import { listPrincipals, supportsSharing } from '../api/files';
@@ -1000,13 +1002,23 @@ export const useContactsStore = create<ContactsState>()(
           const { contacts, recentRecipients } = get();
           const results: RecipientSuggestion[] = [];
 
-          for (const contact of contacts) {
+          // By name, its reading or an address. With a reading among the
+          // matches they come in 五十音 order, else in the list's own order.
+          const found = contacts.filter((contact) => {
+            const name = getContactDisplayName(contact).toLowerCase();
+            if (isGroup(contact)) return !!name && name.includes(q);
+            return name.includes(q) || matchesContactReading(contact, q)
+              || Object.values(contact.emails ?? {}).some((e) => e.address?.toLowerCase().includes(q));
+          });
+          const matched = found.some((contact) => getContactReading(contact, false)) ? sortContactsByName(found, false) : found;
+
+          for (const contact of matched) {
             if (results.length >= limit) break;
             if (isGroup(contact)) {
               // Suggest the group itself as a single entry (Outlook-style);
               // picking it expands to the member addresses.
               const groupName = getContactDisplayName(contact);
-              if (groupName && groupName.toLowerCase().includes(q)) {
+              if (groupName) {
                 const memberCount = get().getGroupRecipients(contact.id).length;
                 if (memberCount > 0) {
                   results.push({ name: groupName, email: '', group: { id: contact.id, memberCount } });
@@ -1018,7 +1030,7 @@ export const useContactsStore = create<ContactsState>()(
             const emails = contact.emails ? Object.values(contact.emails) : [];
             for (const entry of emails) {
               if (!entry.address) continue;
-              if (name.toLowerCase().includes(q) || entry.address.toLowerCase().includes(q)) {
+              if (name.toLowerCase().includes(q) || matchesContactReading(contact, q) || entry.address.toLowerCase().includes(q)) {
                 results.push({ name, email: entry.address });
               }
             }

@@ -4,6 +4,7 @@ import type {
   ContactCard, ContactEmail, ContactPhone, ContactAddress, ContactOrganization,
   ContactAnniversary, ContactNote, ContactOnlineService, ContactPersonalInfo, ContactNickname,
   AddressComponent,
+  NameComponent,
 } from '../api/types';
 import {
   partialDateToString, stringToPartialDate, deriveFullName, getCustomFullName,
@@ -391,6 +392,23 @@ function addressComponentsToSave(
  * changes only what the user edited.
  * `media` is not part of it: see mediaForPhotoEdit.
  */
+/**
+ * The form has no reading fields: a part left as it was keeps its reading
+ * (`phonetic`), and so does a reading stored without a written part. A part
+ * that was rewritten loses it, since it no longer says how the part is read.
+ */
+function keepReadings(
+  next: Array<{ kind: string; value: string }>,
+  before: NameComponent[] = [],
+): NameComponent[] {
+  const kind = (k: string) => (k === 'middle' || k === 'additional' ? 'given2' : k);
+  const kept: NameComponent[] = next.map((part) => {
+    const old = before.find((c) => c.phonetic && kind(c.kind) === part.kind && c.value.trim() === part.value);
+    return old ? { ...part, phonetic: old.phonetic } : part;
+  });
+  return [...kept, ...before.filter((c) => c.phonetic && !c.value && !next.some((part) => part.kind === kind(c.kind)))];
+}
+
 export function formToPatch(
   form: FormState,
   existing: ContactCard | undefined,
@@ -428,7 +446,7 @@ export function formToPatch(
     initial && existing?.name && same(nameFields(form), nameFields(initial))
       ? { ...existing.name, ...(full ? { full } : {}) }
       : components.length > 0 || full
-        ? { ...(components.length > 0 ? { components, isOrdered: true } : {}), ...(full ? { full } : {}) }
+        ? { ...(components.length > 0 ? { components: keepReadings(components, existing?.name?.components), isOrdered: true } : {}), ...(full ? { full } : {}) }
         : undefined;
 
   const nicknames = entriesToSave<NicknameDraft, ContactNickname>(
