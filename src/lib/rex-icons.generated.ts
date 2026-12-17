@@ -8,4 +8,5 @@ export const rexIcons: Record<string, number> = {
   'vpn': require('../../assets/rex-icons/vpn.png'),
   'fax': require('../../assets/rex-icons/fax.png'),
   'tapsign': require('../../assets/rex-icons/tapsign.png'),
+  'badge': require('../../assets/rex-icons/badge.png'),
 };

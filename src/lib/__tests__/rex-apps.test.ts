@@ -22,7 +22,7 @@ describe('sectionViews', () => {
   it('puts Libre apps above the other RE-X apps, each in the directory order', () => {
     expect(views.map((v) => v.section.id)).toEqual(['libre', 'rex-other']);
     const libreIds = views[0].cells.map((c) => c.row.id);
-    expect(libreIds).toEqual(['portal', 'mail', 'vault', 'phone', 'ptt', 'vpn', 'fax', 'tapsign', 'viewer', 'scanner']);
+    expect(libreIds).toEqual(['portal', 'mail', 'vault', 'brave', 'wallet', 'phone', 'ptt', 'vpn', 'fax', 'tapsign', 'viewer', 'scanner']);
   });
 
   it('leaves out a row whose package is not fixed yet (files, badge, primo, orude)', () => {
