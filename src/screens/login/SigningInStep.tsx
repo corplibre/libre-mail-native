@@ -1,14 +1,12 @@
 import React from 'react';
 import { View, Text, StyleSheet, ActivityIndicator, Image, Pressable } from 'react-native';
 import { spacing, radius, typography, componentSizes, type ThemePalette } from '../../theme/tokens';
-import { useColors, useResolvedTheme } from '../../theme/colors';
+import { useColors } from '../../theme/colors';
 import { useLocaleStore } from '../../stores/locale-store';
 import { getAccountInitials } from '../../lib/avatar-utils';
 import LoginFrame from './LoginFrame';
 
-// The white mark disappears on the light palette, so pick per theme.
-const LOGO_LIGHT = require('../../../assets/logos/Bulwark Logo Dark.png');
-const LOGO_DARK = require('../../../assets/logos/Bulwark Logo White.png');
+const LOGO = require('../../../assets/logos/mail.png');
 
 export type SigningInPhase = 'browser' | 'connecting' | 'pairing';
 
@@ -38,7 +36,6 @@ function initialsOf(email: string): string {
  */
 export default function SigningInStep({ phase, serverUrl, email, onCancel, sheet = false }: SigningInStepProps) {
   const c = useColors();
-  const theme = useResolvedTheme();
   const styles = React.useMemo(() => makeStyles(c), [c]);
   const t = useLocaleStore((s) => s.t);
   const host = serverUrl ? hostOf(serverUrl) : t('login.mobile.your_server', 'your server');
@@ -61,7 +58,7 @@ export default function SigningInStep({ phase, serverUrl, email, onCancel, sheet
           </View>
         ) : (
           <Image
-            source={theme === 'light' ? LOGO_LIGHT : LOGO_DARK}
+            source={LOGO}
             style={styles.logo}
             resizeMode="contain"
           />

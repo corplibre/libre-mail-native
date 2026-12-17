@@ -511,8 +511,7 @@ const emailKeyExtractor = rowKeyOf;
 /** Height of the undo bar plus a gap, for lifting the compose button. */
 const UNDO_BAR_CLEARANCE = 60;
 
-const LOGO_ON_LIGHT = require('../../assets/logos/Bulwark Logo Dark.png');
-const LOGO_ON_DARK = require('../../assets/logos/Bulwark Logo White.png');
+const LOGO = require('../../assets/logos/mail.png');
 
 interface EmailListScreenProps {
   onEmailPress?: (email: Email) => void;
@@ -1743,8 +1742,7 @@ export default function EmailListScreen({
             )}
           </Pressable>
           <Image
-            // The white logo vanished on the light header.
-            source={resolvedTheme === 'light' ? LOGO_ON_LIGHT : LOGO_ON_DARK}
+            source={LOGO}
             style={styles.headerLogo}
             resizeMode="contain"
           />

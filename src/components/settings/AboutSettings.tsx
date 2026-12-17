@@ -5,7 +5,7 @@ import { ExternalLink } from '../icons';
 import { SettingsSection, SettingItem } from './settings-section';
 import Button from '../Button';
 import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
-import { useColors, useResolvedTheme } from '../../theme/colors';
+import { useColors } from '../../theme/colors';
 import { useLocaleStore } from '../../stores/locale-store';
 import { useAuthStore } from '../../stores/auth-store';
 import { useAccountStore } from '../../stores/account-store';
@@ -15,8 +15,7 @@ import { buildIssueUrl, sourceCodeUrl, updateSourceUrl } from '../../lib/about-l
 import { helpLinks } from '../../lib/org-policy';
 import { usePolicyStore } from '../../stores/policy-store';
 
-const LOGO_WHITE = require('../../../assets/logos/Bulwark Logo White.png');
-const LOGO_COLOR = require('../../../assets/logos/Bulwark Logo Color.png');
+const LOGO = require('../../../assets/logos/mail.png');
 
 const extra = (Constants.expoConfig?.extra ?? {}) as { commit?: string; sourceCodeUrl?: string };
 export const APP_NAME = Constants.expoConfig?.name ?? 'Bulwark';
@@ -49,7 +48,6 @@ const HELP_LINK_LABELS = {
 export function AboutSettings({ onOpen }: AboutSettingsProps) {
   const c = useColors();
   const styles = React.useMemo(() => makeStyles(c), [c]);
-  const scheme = useResolvedTheme();
   const t = useLocaleStore((s) => s.t);
   const operatorLinks = usePolicyStore((s) => s.links);
   const locale = useLocaleStore((s) => s.locale);
@@ -111,7 +109,7 @@ export function AboutSettings({ onOpen }: AboutSettingsProps) {
     <View style={styles.container}>
       <View style={styles.card}>
         <Image
-          source={scheme === 'dark' ? LOGO_WHITE : LOGO_COLOR}
+          source={LOGO}
           style={styles.logo}
           resizeMode="contain"
           accessibilityIgnoresInvertColors
