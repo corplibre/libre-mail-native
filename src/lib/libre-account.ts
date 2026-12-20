@@ -10,7 +10,14 @@ export interface LibreToken {
   jmapUrl: string;
   /** Epoch ms; 0 when the portal gave none. */
   expiresAt: number;
+  /** iOS: what the portal published next to the token ('deprecating' = the route is being wound down). */
+  libreState?: 'ok' | 'deprecating';
+  /** Epoch ms the route closes (only with libreState 'deprecating'). */
+  retiredAfter?: number;
 }
+
+/** iOS: the portal's publication in the shared keychain, read without asking for a token (LibreAccount.swift routeState). */
+export interface NativeRouteState { state: DeviceRouteState; retiredAfter?: number }
 
 interface Native {
   accountExists(): Promise<boolean>;
@@ -20,6 +27,8 @@ interface Native {
   getToken(force: boolean): Promise<LibreToken>;
   /** Android: invalidate the token the server refused, then ask the portal once more (AccountManager.invalidateAuthToken). */
   getTokenAfterRejected?(rejected: string): Promise<LibreToken>;
+  /** iOS: the route state the portal published (OPEN / DRAINING / CLOSED). Android has none yet. */
+  routeState?(): Promise<NativeRouteState>;
 }
 
 /**
@@ -34,6 +43,21 @@ export type DeviceRouteState = 'OPEN' | 'DRAINING' | 'CLOSED';
 let routeState: DeviceRouteState = 'OPEN';
 export const deviceRouteState = (): DeviceRouteState => routeState;
 export const isDeviceRouteOpen = (): boolean => routeState !== 'CLOSED';
+const STATES: readonly DeviceRouteState[] = ['OPEN', 'DRAINING', 'CLOSED'];
+const apply = (state: unknown): void => { if (STATES.includes(state as DeviceRouteState)) routeState = state as DeviceRouteState; };
+/**
+ * iOS: the portal publishes the route state in the shared keychain (a v:2 mark; none = OPEN, 'deprecating' =
+ * DRAINING until its retiredAfter, 'retired' = CLOSED). Read it here, so the state is the portal's, not a constant.
+ * A read that fails keeps the last state (never closes the route on a keychain hiccup). Android has no such
+ * window yet (cc-mdm-poc P1-P3): nothing happens there.
+ */
+export async function refreshDeviceRouteState(): Promise<DeviceRouteState> {
+  const module = Platform.OS === 'ios' ? (NativeModules.LibreAccount as Native | undefined) : undefined;
+  if (module?.routeState) {
+    try { apply((await module.routeState())?.state); } catch { /* keep the last state */ }
+  }
+  return routeState;
+}
 /** Tests exercise the other states; nothing else calls this. */
 export const __setDeviceRouteStateForTests = (state: DeviceRouteState): void => { routeState = state; };
 
@@ -53,6 +77,12 @@ export const needsLibreSignIn = (err: unknown): boolean => {
   const code = (err as { code?: unknown } | null)?.code;
   return code === 'NEEDS_SIGNIN' || code === 'NO_ACCOUNT';
 };
+/**
+ * The portal ended the route (iOS: the mark says retired; design v1.3 section 11): the account is not lost, but the
+ * portal no longer lends. Not a sign-in the portal can fix and not transient: the caller leaves the device-account
+ * route and uses this app's own sign-in (SSO only builds: the entry that exists, see ChooseStep).
+ */
+export const isLibreRetired = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === 'RETIRED';
 /** The portal could not be reached or could not renew just now (offline, in the background): keep everything and try later. */
 export const isLibreTransient = (err: unknown): boolean => {
   const code = (err as { code?: unknown } | null)?.code;
@@ -66,9 +96,18 @@ export const openLibrePortal = async (): Promise<void> => { await native()?.open
  * means it. Without `rejected` (or on a build without the method) the portal is only asked to drop its cache.
  */
 export async function getLibreToken(force = false, rejected?: string): Promise<LibreToken> {
+  await refreshDeviceRouteState();
   const module = native();
   // Closed (or absent): the caller treats this as "sign in again", the same as a signed-out portal.
   if (!module) throw Object.assign(new Error('The Libre Corp device account is not in use. Sign in again.'), { code: 'NEEDS_SIGNIN' });
-  if (force && rejected && module.getTokenAfterRejected) return module.getTokenAfterRejected(rejected);
-  return module.getToken(force);
+  try {
+    const lt = force && rejected && module.getTokenAfterRejected ? await module.getTokenAfterRejected(rejected) : await module.getToken(force);
+    // What the portal published with the token: winding down keeps lending (the caller may warn), ok is plain open.
+    if (lt?.libreState === 'deprecating') apply('DRAINING');
+    else if (lt?.libreState === 'ok') apply('OPEN');
+    return lt;
+  } catch (err) {
+    if (isLibreRetired(err)) apply('CLOSED');
+    throw err;
+  }
 }

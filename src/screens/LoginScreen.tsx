@@ -30,7 +30,7 @@ import {
 import LoginShell from './login/LoginShell';
 import ChooseStep from './login/ChooseStep';
 import { planManagedSignIn, readManagedConfig } from '../lib/managed-config';
-import { isDeviceRouteOpen, isLibreAccountSupported, libreAccountExists, libreAccountName, librePortalInstalled, needsLibreSignIn, openLibrePortal } from '../lib/libre-account';
+import { isDeviceRouteOpen, isLibreAccountSupported, libreAccountExists, isLibreRetired, libreAccountName, librePortalInstalled, needsLibreSignIn, refreshDeviceRouteState, openLibrePortal } from '../lib/libre-account';
 import EmailStep from './login/EmailStep';
 import ServerStep from './login/ServerStep';
 import ConfirmStep from './login/ConfirmStep';
@@ -146,9 +146,11 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
   // Libre Corp device account (owned by the portal app).
   const [libre, setLibre] = React.useState<{ mode: 'continue' | 'portal'; email?: string } | null>(null);
   React.useEffect(() => {
-    if (!isLibreAccountSupported()) return undefined;
     let live = true;
     const check = async () => {
+      // iOS: the portal's published state decides whether the route is in use at all.
+      await refreshDeviceRouteState();
+      if (!isLibreAccountSupported()) { if (live) setLibre(null); return; }
       if (await libreAccountExists()) {
         // Name only: asking for a token here could send the user to the portal.
         const email = (await libreAccountName()) ?? undefined;
@@ -759,6 +761,14 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
                 finishIfSignedIn(wasAuthenticated);
               } catch (err) {
                 if (!isLive(attempt) || isSignInCancelled(err)) return;
+                // The portal ended the route: nothing to open there. The entry goes away with the state.
+                if (isLibreRetired(err)) {
+                  setNotice({
+                    title: t('login.libre.retired_title', 'Device sign-in has ended'),
+                    detail: t('login.libre.retired_detail', 'This managed device no longer provides the sign-in for this app. Ask your administrator.'),
+                  });
+                  return;
+                }
                 // The portal wants its own sign-in first: take the user there, with the reason in words.
                 if (needsLibreSignIn(err)) {
                   await openLibrePortal().catch(() => undefined);

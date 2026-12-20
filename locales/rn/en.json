@@ -1014,6 +1014,8 @@
       "needs_portal_title": "Sign in at the Libre Corp portal",
       "portal_desc": "Opens the Libre Corp portal to sign in once for all apps.",
       "portal_title": "Sign in with Libre Corp",
+      "retired_detail": "This managed device no longer provides the sign-in for this app. Ask your administrator.",
+      "retired_title": "Device sign-in has ended",
       "unavailable_detail": "Mail signs in through the Libre Corp portal app of this device (the work profile on a managed device). Install or open the portal, sign in there, then come back.",
       "unavailable_title": "This device has no Libre Corp account"
     }

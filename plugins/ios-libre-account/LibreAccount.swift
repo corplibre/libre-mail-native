@@ -7,21 +7,8 @@ import Foundation
 import React
 import UIKit
 
-private struct LibreRecord: Decodable {
-  struct Service: Decodable { let url: String }
-  let v: Int
-  let email: String
-  let accessToken: String
-  let expiresAt: Double
-  let services: [String: Service]
-  let addedAt: Double
-  let managed: Bool
-}
-
 @objc(LibreAccount)
 class LibreAccount: NSObject {
-  /// Treat a token this close to its end as spent.
-  private static let marginMs = 60_000.0
   /// No second trip to the portal this soon: a server that refuses a fresh
   /// token must not bounce the user between the two apps.
   private static let cooldown: TimeInterval = 60
@@ -35,17 +22,27 @@ class LibreAccount: NSObject {
   // UIApplication wants it.
   @objc var methodQueue: DispatchQueue { .main }
 
-  /// The account this app uses: the managing organisation's, else the first added.
+  private func nowMs() -> Double { Date().timeIntervalSince1970 * 1000 }
+
+  /// What the portal published, read the way the portal's contract says (LibreShared.read).
+  private func lend() throws -> LibreLend { LibreShared.read(try LibreSharedKeychain.list(), now: nowMs()) }
+
+  /// The account this app uses, unless the portal ended the route (then none is lent).
   private func account() throws -> LibreRecord? {
-    try LibreSharedKeychain.list()
-      .compactMap { try? JSONDecoder().decode(LibreRecord.self, from: Data($0.utf8)) }
-      .filter { $0.v == 1 }
-      .sorted { $0.managed != $1.managed ? $0.managed : $0.addedAt < $1.addedAt }
-      .first
+    switch try lend() {
+    case .ok(let r), .deprecating(let r, _), .transient(let r): return r
+    case .signinRequired, .retired: return nil
+    }
   }
 
-  private func fresh(_ r: LibreRecord) -> Bool {
-    r.expiresAt - Date().timeIntervalSince1970 * 1000 > LibreAccount.marginMs
+  private func fresh(_ r: LibreRecord) -> Bool { r.expiresAt - nowMs() > LibreShared.marginMs }
+
+  /// The route state the portal published, for JS to decide by (not a constant of this app).
+  @objc func routeState(_ resolve: RCTPromiseResolveBlock, rejecter reject: RCTPromiseRejectBlock) {
+    do {
+      let r = LibreShared.route(try LibreSharedKeychain.list(), now: nowMs())
+      resolve(["state": r.route.rawValue, "retiredAfter": r.retiredAfter])
+    } catch { reject("KEYCHAIN", "\(error)", error) }
   }
 
   @objc func accountExists(_ resolve: RCTPromiseResolveBlock, rejecter reject: RCTPromiseRejectBlock) {
@@ -68,6 +65,8 @@ class LibreAccount: NSObject {
 
   @objc func getToken(_ force: Bool, resolver resolve: @escaping RCTPromiseResolveBlock, rejecter reject: @escaping RCTPromiseRejectBlock) {
     do {
+      // The portal ended the route: not a sign-in it can fix, not transient. JS leaves the device-account route.
+      if case .retired = try lend() { return reject("RETIRED", "the portal no longer lends the sign-in", nil) }
       guard let r = try account() else { return reject("NO_ACCOUNT", "no Libre Corp account", nil) }
       if fresh(r) && !force { return resolve(token(r)) }
       // force = the server refused the token. One renewed since then will do.
@@ -82,7 +81,10 @@ class LibreAccount: NSObject {
 
   private func token(_ r: LibreRecord) -> [String: Any] {
     lastToken = r.accessToken
-    return ["token": r.accessToken, "email": r.email, "jmapUrl": r.services["jmap"]?.url ?? "", "expiresAt": r.expiresAt]
+    var out: [String: Any] = ["token": r.accessToken, "email": r.email, "jmapUrl": r.services["jmap"]?.url ?? "", "expiresAt": r.expiresAt, "libreState": "ok"]
+    // Winding down: the token is still lent, JS may warn (libre_state=deprecating on Android).
+    if case .deprecating(_, let after)? = try? lend() { out["libreState"] = "deprecating"; out["retiredAfter"] = after }
+    return out
   }
 
   private func askPortal() {
@@ -104,9 +106,14 @@ class LibreAccount: NSObject {
     let pending = waiting
     waiting = []
     do {
+      let retired: Bool
+      if case .retired = try lend() { retired = true } else { retired = false }
       let r = try account()
       for p in pending {
-        if let r = r, fresh(r), r.accessToken != p.refused {
+        if retired {
+          // The portal closed the route while this app waited.
+          p.reject("RETIRED", "the portal no longer lends the sign-in", nil)
+        } else if let r = r, fresh(r), r.accessToken != p.refused {
           p.resolve(token(r))
         } else if r == nil {
           // The portal dropped the account: the sign-in was revoked.
