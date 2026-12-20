@@ -37,8 +37,18 @@ describe('libre account errors', () => {
 describe('signing in again with the device account', () => {
   it('starts where the Libre Corp button is, not at a token or password form', async () => {
     const { reauthStart } = await import('../../screens/login/reauth-start');
+    const { __setSharedAccountOpenForTests } = await import('../libre-account');
+    __setSharedAccountOpenForTests(true);
+    try {
     expect(reauthStart({ accountId: 'a', serverUrl: 'https://m.example', username: 'u', method: 'device' }))
       .toEqual({ step: 'choose', email: '', serverUrl: '', tokenMode: false });
+    } finally { __setSharedAccountOpenForTests(false); }
+  });
+
+  it('starts at the filled-in password form while the device-account route is closed', async () => {
+    const { reauthStart } = await import('../../screens/login/reauth-start');
+    expect(reauthStart({ accountId: 'a', serverUrl: 'https://m.example', username: 'u@x', method: 'device' }))
+      .toEqual({ step: 'password', email: 'u@x', serverUrl: 'https://m.example', tokenMode: false });
   });
 });
 
