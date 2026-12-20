@@ -47,3 +47,17 @@ describe('device account token renewal', () => {
     expect(await signedIn().forceRefreshToken()).toBe(false);
   });
 });
+
+// The cause of "Sign in again - the server no longer accepts the saved sign-in"
+// on a phone that was signed in through the portal (2026-12-20): with the route
+// closed, the first renewal after the portal token expired could not be done by
+// the app itself, and the 401 that followed was reported as a server refusal.
+describe('device account session while the route is closed', () => {
+  it('cannot renew: the portal is never asked, so the session ends with no server refusal', async () => {
+    const lib = await import('../../lib/libre-account');
+    expect(lib.SHARED_ACCOUNT_OPEN).toBe(false);
+    const real = await vi.importActual<typeof import('../../lib/libre-account')>('../../lib/libre-account');
+    await expect(real.getLibreToken(true)).rejects.toMatchObject({ code: 'NEEDS_SIGNIN' });
+    expect(real.needsLibreSignIn({ code: 'NEEDS_SIGNIN' })).toBe(true);
+  });
+});

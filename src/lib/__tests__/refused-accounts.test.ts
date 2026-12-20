@@ -43,6 +43,20 @@ beforeEach(async () => {
 });
 
 describe('sweepRefusedAccounts', () => {
+  // r0004 closed the Libre Corp device-account route. A session signed in that
+  // way is asked to sign in again, but the server refused nothing, so no
+  // deletion date runs (2026-12-20: admin@ on the Xperia, "the server no
+  // longer accepts the saved sign-in").
+  it('starts no deletion clock for an account whose device-account route was closed', async () => {
+    givenPolicy({}, { accounts: accounts(true, { signInRetired: true }) });
+    await sweepRefusedAccounts(NOW);
+    expect(useRefusedAccounts.getState().byAccount[ADA]).toBeUndefined();
+    await sweepRefusedAccounts(NOW + 90 * DAY);
+    expect(removeAccount).not.toHaveBeenCalled();
+    expect(clearOutbox).not.toHaveBeenCalled();
+    expect(refusedDataGoesAt(useRefusedAccounts.getState().byAccount[ADA])).toBeNull();
+  });
+
   it('keeps a refused account hidden, not deleted, and says when its data goes', async () => {
     givenPolicy({}, { accounts: accounts(true) });
     await sweepRefusedAccounts(NOW);

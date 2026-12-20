@@ -30,7 +30,7 @@ import {
 import LoginShell from './login/LoginShell';
 import ChooseStep from './login/ChooseStep';
 import { planManagedSignIn, readManagedConfig } from '../lib/managed-config';
-import { isLibreAccountSupported, libreAccountExists, libreAccountName, librePortalInstalled, openLibrePortal } from '../lib/libre-account';
+import { SHARED_ACCOUNT_OPEN, isLibreAccountSupported, libreAccountExists, libreAccountName, librePortalInstalled, openLibrePortal } from '../lib/libre-account';
 import EmailStep from './login/EmailStep';
 import ServerStep from './login/ServerStep';
 import ConfirmStep from './login/ConfirmStep';
@@ -127,11 +127,17 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
   const [failedDomain, setFailedDomain] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<LoginErrorCopy | null>(() => (reauth ? {
     title: t('login.mobile.reauth_title', 'Sign in again'),
-    detail: t(
-      'login.mobile.reauth_detail',
-      'The server no longer accepts the saved sign-in for {account}. Sign in again to keep using this account.',
-      { account: reauth.username },
-    ),
+    detail: reauth.method === 'device' && !SHARED_ACCOUNT_OPEN
+      ? t(
+        'login.mobile.reauth_device_retired',
+        'The company-account sign-in this device used for {account} is no longer offered in this version; nothing was refused by the server. Sign in again with your address to keep using this account. Its mail is kept on this device.',
+        { account: reauth.username },
+      )
+      : t(
+        'login.mobile.reauth_detail',
+        'The server no longer accepts the saved sign-in for {account}. Sign in again to keep using this account.',
+        { account: reauth.username },
+      ),
   } : null));
   const [searching, setSearching] = React.useState(false);
   const [busy, setBusy] = React.useState<SigningInPhase | null>(null);

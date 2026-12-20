@@ -27,6 +27,7 @@ export function RefusedAccountPrompt({ accountId }: { accountId: string }) {
     const account = s.accounts.find((a) => a.id === accountId);
     return account?.email || account?.username || '';
   });
+  const retired = useAccountStore((s) => s.accounts.find((a) => a.id === accountId)?.signInRetired === true);
   const unsent = useOutboxStore((s) => (s.activeAccountId === accountId ? s.sends.length : 0));
   const goesAt = refusedDataGoesAt(useRefusedAccounts((s) => s.byAccount[accountId]));
   const date = goesAt ? new Date(goesAt).toLocaleDateString(locale || undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
@@ -36,7 +37,9 @@ export function RefusedAccountPrompt({ accountId }: { accountId: string }) {
       <KeyRound size={28} color={c.textMuted} />
       <Text style={styles.title} accessibilityRole="header">{t('offlineWipe.needs_sign_in', 'Needs sign-in')}</Text>
       <Text style={styles.body}>
-        {t('offlineWipe.hidden_until_sign_in', 'The server no longer accepts the saved sign-in for {account}. Its mail stays hidden on this device until you sign in again.', { account: address })}
+        {retired
+          ? t('offlineWipe.hidden_until_sign_in_retired', 'The company-account sign-in this device used for {account} is no longer offered in this version. Its mail stays hidden on this device, and is not deleted, until you sign in again with your address.', { account: address })
+          : t('offlineWipe.hidden_until_sign_in', 'The server no longer accepts the saved sign-in for {account}. Its mail stays hidden on this device until you sign in again.', { account: address })}
       </Text>
       {date ? (
         <Text style={styles.body}>

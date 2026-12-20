@@ -118,6 +118,15 @@ export async function sweepRefusedAccounts(now: number = Date.now()): Promise<vo
   const toWipe: string[] = [];
   for (const account of accounts) {
     if (!account.needsSignIn) continue;
+    // Nothing was refused: the app closed the device-account route. The data
+    // stays hidden until the user signs in again, with no date it goes at.
+    if (account.signInRetired) {
+      if (byAccount[account.id]) {
+        delete byAccount[account.id];
+        changed = true;
+      }
+      continue;
+    }
     const entry = byAccount[account.id] ?? { since: now };
     if (!byAccount[account.id]) {
       byAccount[account.id] = entry;
