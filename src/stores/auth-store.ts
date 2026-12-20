@@ -1,4 +1,4 @@
-import { SHARED_ACCOUNT_OPEN, readLibreAccountName } from '../lib/libre-account';
+import { isDeviceRouteOpen, readLibreAccountName } from '../lib/libre-account';
 import { forgetCachedIdentities } from '../lib/identity-cache';
 import { clearRescuedDrafts } from '../lib/compose-rescue';
 import { clearAppCookies } from '../lib/app-cookies';
@@ -295,7 +295,7 @@ async function keepForSignIn(accountId: string): Promise<ReauthTarget | null> {
       needsSignIn: true,
       // A device-account session ends because this build closed that route,
       // not because the server refused it (see signInRetired).
-      signInRetired: target.method === 'device' && !SHARED_ACCOUNT_OPEN,
+      signInRetired: target.method === 'device' && !isDeviceRouteOpen(),
     });
   }
   return target;

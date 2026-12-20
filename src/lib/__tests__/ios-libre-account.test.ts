@@ -37,29 +37,37 @@ describe('libre account errors', () => {
 describe('signing in again with the device account', () => {
   it('starts where the Libre Corp button is, not at a token or password form', async () => {
     const { reauthStart } = await import('../../screens/login/reauth-start');
-    const { __setSharedAccountOpenForTests } = await import('../libre-account');
-    __setSharedAccountOpenForTests(true);
+    const { __setDeviceRouteStateForTests } = await import('../libre-account');
+    __setDeviceRouteStateForTests('OPEN');
     try {
     expect(reauthStart({ accountId: 'a', serverUrl: 'https://m.example', username: 'u', method: 'device' }))
       .toEqual({ step: 'choose', email: '', serverUrl: '', tokenMode: false });
-    } finally { __setSharedAccountOpenForTests(false); }
+    } finally { __setDeviceRouteStateForTests('OPEN'); }
   });
 
-  it('starts at the filled-in password form while the device-account route is closed (and sign-in is not SSO only)', async () => {
+  it('starts at the filled-in password form while the device-account route is CLOSED (and sign-in is not SSO only)', async () => {
     const { reauthStart } = await import('../../screens/login/reauth-start');
     const { __setSsoOnlyForTests } = await import('../sso-only');
+    const { __setDeviceRouteStateForTests } = await import('../libre-account');
     __setSsoOnlyForTests(false);
+    __setDeviceRouteStateForTests('CLOSED');
     try {
       expect(reauthStart({ accountId: 'a', serverUrl: 'https://m.example', username: 'u@x', method: 'device' }))
         .toEqual({ step: 'password', email: 'u@x', serverUrl: 'https://m.example', tokenMode: false });
-    } finally { __setSsoOnlyForTests(true); }
+    } finally { __setSsoOnlyForTests(true); __setDeviceRouteStateForTests('OPEN'); }
+  });
+
+  it('SSO only: every account, the device account too, starts at the one entry', async () => {
+    const { reauthStart } = await import('../../screens/login/reauth-start');
+    expect(reauthStart({ accountId: 'a', serverUrl: 'https://m.example', username: 'u@x', method: 'device' }))
+      .toEqual({ step: 'choose', email: '', serverUrl: '', tokenMode: false });
   });
 });
 
 describe('account name', () => {
   it('tells "no account" (iOS resolves nothing) from "could not read"', async () => {
-    const { readLibreAccountName, __setSharedAccountOpenForTests } = await import('../libre-account');
-    __setSharedAccountOpenForTests(true);
+    const { readLibreAccountName, __setDeviceRouteStateForTests } = await import('../libre-account');
+    __setDeviceRouteStateForTests('OPEN');
     const set = (accountName: () => Promise<unknown>) => { (NativeModules as Record<string, unknown>).LibreAccount = { accountName }; };
     set(async () => undefined);
     expect(await readLibreAccountName()).toBeNull();
@@ -67,11 +75,13 @@ describe('account name', () => {
     expect(await readLibreAccountName()).toBe('a@example.com');
     set(async () => { throw new Error('keychain'); });
     expect(await readLibreAccountName()).toBeUndefined();
-    __setSharedAccountOpenForTests(false);
+    __setDeviceRouteStateForTests('OPEN');
   });
 
-  it('is closed by default: the native module is never read and a session is told to sign in again', async () => {
-    const { readLibreAccountName, isLibreAccountSupported, libreAccountExists, getLibreToken, needsLibreSignIn } = await import('../libre-account');
+  it('CLOSED (the portal closed the route): the native module is never read and a session is told to sign in again', async () => {
+    const { readLibreAccountName, isLibreAccountSupported, libreAccountExists, getLibreToken, needsLibreSignIn, __setDeviceRouteStateForTests } = await import('../libre-account');
+    __setDeviceRouteStateForTests('CLOSED');
+    try {
     const accountName = vi.fn(async () => 'a@example.com');
     (NativeModules as Record<string, unknown>).LibreAccount = { accountName, accountExists: vi.fn(), getToken: vi.fn() };
     expect(isLibreAccountSupported()).toBe(false);
@@ -79,5 +89,6 @@ describe('account name', () => {
     expect(await readLibreAccountName()).toBeUndefined();
     expect(accountName).not.toHaveBeenCalled();
     await expect(getLibreToken()).rejects.toSatisfy((err) => needsLibreSignIn(err));
+    } finally { __setDeviceRouteStateForTests('OPEN'); }
   });
 });

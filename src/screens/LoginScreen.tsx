@@ -30,7 +30,7 @@ import {
 import LoginShell from './login/LoginShell';
 import ChooseStep from './login/ChooseStep';
 import { planManagedSignIn, readManagedConfig } from '../lib/managed-config';
-import { SHARED_ACCOUNT_OPEN, isLibreAccountSupported, libreAccountExists, libreAccountName, librePortalInstalled, openLibrePortal } from '../lib/libre-account';
+import { isDeviceRouteOpen, isLibreAccountSupported, libreAccountExists, libreAccountName, librePortalInstalled, needsLibreSignIn, openLibrePortal } from '../lib/libre-account';
 import EmailStep from './login/EmailStep';
 import ServerStep from './login/ServerStep';
 import ConfirmStep from './login/ConfirmStep';
@@ -40,7 +40,7 @@ import { loginBackAction } from './login/login-back';
 import { reauthStart, type LoginStepName } from './login/reauth-start';
 import { isSignInCancelled } from '../lib/sign-in-abort';
 import { distinctServerUrls } from '../lib/account-labels';
-import { SSO_ONLY, ssoServerUrl } from '../lib/sso-only';
+import { OWN_PKCE_SSO, SSO_ONLY, ssoServerUrl } from '../lib/sso-only';
 
 interface LoginScreenProps {
   onLogin?: () => void;
@@ -129,7 +129,7 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
   const [failedDomain, setFailedDomain] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<LoginErrorCopy | null>(() => (reauth ? {
     title: t('login.mobile.reauth_title', 'Sign in again'),
-    detail: reauth.method === 'device' && !SHARED_ACCOUNT_OPEN
+    detail: reauth.method === 'device' && !isDeviceRouteOpen()
       ? t(
         'login.mobile.reauth_device_retired',
         'The company-account sign-in this device used for {account} is no longer offered in this version; nothing was refused by the server. Sign in again with your address to keep using this account. Its mail is kept on this device.',
@@ -727,8 +727,10 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
             notice={chooseNotice}
             onScan={() => setScannerVisible(true)}
             onUseEmail={() => goTo('email')}
-            libre={SSO_ONLY ? null : libre}
-            onUseSso={SSO_ONLY ? async () => {
+            libre={libre}
+            singleEntry={SSO_ONLY}
+            // The app's own PKCE sign-in is dormant (no client registered at the IdP): see lib/sso-only.ts.
+            onUseSso={SSO_ONLY && OWN_PKCE_SSO ? async () => {
               const attempt = beginAttempt();
               setBusy('connecting');
               setNotice(null);
@@ -757,6 +759,15 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
                 finishIfSignedIn(wasAuthenticated);
               } catch (err) {
                 if (!isLive(attempt) || isSignInCancelled(err)) return;
+                // The portal wants its own sign-in first: take the user there, with the reason in words.
+                if (needsLibreSignIn(err)) {
+                  await openLibrePortal().catch(() => undefined);
+                  setNotice({
+                    title: t('login.libre.needs_portal_title', 'Sign in at the Libre Corp portal'),
+                    detail: t('login.libre.needs_portal_detail', 'The portal needs you to sign in. It has been opened; sign in there, then come back to this app.'),
+                  });
+                  return;
+                }
                 setNotice(describeLoginError(err, { serverUrl: libre?.email ?? '', t }));
               } finally {
                 if (endAttempt(attempt)) setBusy(null);

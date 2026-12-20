@@ -21,7 +21,7 @@ export interface AccountEntry {
   needsSignIn?: boolean;
   // With needsSignIn: the server did not refuse anything. The account was
   // signed in through the Libre Corp device account, a route this build has
-  // closed (lib/libre-account.ts SHARED_ACCOUNT_OPEN), so it has to be signed
+  // closed (lib/libre-account.ts deviceRouteState CLOSED), so it has to be signed
   // in again by the normal route. Its data is kept hidden until then, with no
   // deletion date (lib/refused-accounts.ts).
   signInRetired?: boolean;
