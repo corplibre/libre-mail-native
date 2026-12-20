@@ -57,3 +57,33 @@ describe('the sign-in server', () => {
     expect(ssoServerUrl({ serverUrl: 'https://mail.example.org/' })).toBe('https://mail.example.org');
   });
 });
+
+describe('refresh token for the server-named client', () => {
+  const run = async (m: OAuthMetadata, opts?: { addAccount?: boolean }) => {
+    let authUrl = '';
+    openAuthSessionAsync.mockImplementation(async (url: string) => {
+      authUrl = url;
+      return { type: 'success', url: `bulwarkmobile://auth/callback?code=abc&state=${new URL(url).searchParams.get('state')}` };
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ access_token: 'jwt', refresh_token: 'r1', expires_in: 3600 }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+    await loginWithPkce('https://x.example', m, opts);
+    return new URL(authUrl).searchParams;
+  };
+
+  it('asks for offline_access together with prompt=consent', async () => {
+    const params = await run(metadata);
+    expect(params.get('scope')?.split(' ')).toContain('offline_access');
+    expect(params.get('prompt')).toBe('consent');
+  });
+
+  it('keeps the account picker when adding an account (space-delimited)', async () => {
+    const params = await run(metadata, { addAccount: true });
+    expect(params.get('prompt')).toBe('select_account consent');
+  });
+
+  it('sends no consent prompt without a server-named client or without offline_access', async () => {
+    const { rex_native_client_id: _c, ...plain } = metadata;
+    expect((await run({ ...plain, scopes_supported: ['openid', 'email', 'profile', 'offline_access'] })).get('prompt')).toBeNull();
+    expect((await run({ ...metadata, scopes_supported: ['openid', 'email', 'profile'] })).get('prompt')).toBeNull();
+  });
+});
