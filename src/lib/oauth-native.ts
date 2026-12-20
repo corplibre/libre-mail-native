@@ -245,7 +245,15 @@ export async function loginWithPkce(
   });
   const resource = typeof metadata.rex_native_resource === 'string' && metadata.rex_native_resource ? metadata.rex_native_resource : undefined;
   if (resource) params.set('resource', resource);
-  if (opts?.addAccount) params.set('prompt', addAccountPrompt(metadata));
+  // The server-named IdP (Logto behind Mailflare) issues a refresh token to a
+  // native client only when the request carries offline_access AND
+  // prompt=consent; with offline_access alone the sign-in works but returns an
+  // access token only, and the app falls back to the browser after an hour
+  // (checked on Logto OSS 1.46.0). OIDC prompt values are space-delimited.
+  const prompts: string[] = [];
+  if (opts?.addAccount) prompts.push(addAccountPrompt(metadata));
+  if (clientId === metadata.rex_native_client_id && scope.split(' ').includes('offline_access')) prompts.push('consent');
+  if (prompts.length) params.set('prompt', prompts.join(' '));
   const authUrl = `${metadata.authorization_endpoint}${metadata.authorization_endpoint.includes('?') ? '&' : '?'}${params.toString()}`;
 
   const result = await WebBrowser.openAuthSessionAsync(
