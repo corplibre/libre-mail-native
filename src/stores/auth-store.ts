@@ -1,4 +1,4 @@
-import { isDeviceRouteOpen, readLibreAccountName } from '../lib/libre-account';
+import { isDeviceRouteOpen, readLibreAccountName, refreshDeviceRouteState } from '../lib/libre-account';
 import { forgetCachedIdentities } from '../lib/identity-cache';
 import { clearRescuedDrafts } from '../lib/compose-rescue';
 import { clearAppCookies } from '../lib/app-cookies';
@@ -813,6 +813,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   checkDeviceAccount: async () => {
     if (!get().isAuthenticated || !jmapClient.usesDeviceAccount) return;
+    await refreshDeviceRouteState();
     const name = await readLibreAccountName();
     if (name !== undefined && name !== jmapClient.deviceAccountEmail) await get().logout();
   },

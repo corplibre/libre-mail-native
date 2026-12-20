@@ -800,6 +800,8 @@
       "needs_portal_title": "Libre Corp ポータルでサインインしてください",
       "portal_desc": "Libre Corp ポータルを開いて、全アプリ共通のサインインをします。",
       "portal_title": "Libre Corp でサインイン",
+      "retired_detail": "この管理対象の端末は、このアプリのサインインを提供しなくなりました。管理者に確認してください。",
+      "retired_title": "端末のサインインは終了しました",
       "unavailable_detail": "メールのサインインは、この端末の Libre Corp ポータルアプリ（管理端末では仕事用プロファイル側）を通して行います。ポータルを入れて開き、そちらでサインインしてから戻ってください。",
       "unavailable_title": "この端末に Libre Corp アカウントがありません"
     }

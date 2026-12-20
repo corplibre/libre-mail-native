@@ -10,7 +10,7 @@ const { withEntitlementsPlist, withInfoPlist, createRunOncePlugin } = require('@
 const { withAppSources } = require('../ios-app-sources');
 
 const GROUP_SUFFIX = 'info.re-x.libre.shared';
-const APP_FILES = ['LibreAccount.swift', 'LibreAccount.m', 'LibreSharedKeychain.swift'];
+const APP_FILES = ['LibreAccount.swift', 'LibreAccount.m', 'LibreSharedKeychain.swift', 'LibreShared.swift'];
 
 function addEntitlement(entitlements, bundleId) {
   const groups = new Set(entitlements['keychain-access-groups'] ?? []);

@@ -1,4 +1,4 @@
-import { getLibreToken, needsLibreSignIn } from '../lib/libre-account';
+import { getLibreToken, isLibreRetired, needsLibreSignIn } from '../lib/libre-account';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {
@@ -694,7 +694,7 @@ export class JMAPClient {
       } catch (err) {
         // Only a sign-in the portal has to redo ends the session. A portal
         // that could not renew just now (offline, in the background) does not.
-        if (needsLibreSignIn(err) || err instanceof LibreAccountChangedError) return false;
+        if (needsLibreSignIn(err) || isLibreRetired(err) || err instanceof LibreAccountChangedError) return false;
         throw new RefreshUnavailableError(err instanceof Error ? err.message : 'The portal did not renew the sign-in');
       }
     }
