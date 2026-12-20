@@ -477,7 +477,8 @@ export class JMAPClient {
   private async renewFromDeviceAccount(force: boolean): Promise<boolean> {
     const current = this.credentials;
     if (!current?.deviceAccount) return false;
-    const lt = await getLibreToken(force);
+    // After a 401 the token the server refused goes with the request, so the portal's copy of it is invalidated.
+    const lt = await getLibreToken(force, force ? current.accessToken : undefined);
     if (lt.email !== current.deviceAccountEmail) throw new LibreAccountChangedError('The Libre Corp account on this device changed');
     if (lt.token === current.accessToken) return false;
     const updated: StoredCredentials = { ...current, accessToken: lt.token, expiresAt: lt.expiresAt || undefined };
