@@ -45,6 +45,7 @@ import { AuthenticationError, jmapClient } from '../../api/jmap-client';
 import { useAuthStore } from '../auth-store';
 import { useAccountStore, type AccountEntry } from '../account-store';
 import { reauthStart } from '../../screens/login/reauth-start';
+import { __setSsoOnlyForTests } from '../../lib/sso-only';
 
 const loadAccount = jmapClient.loadAccount as ReturnType<typeof vi.fn>;
 const clearCredentials = jmapClient.clearAccountCredentials as ReturnType<typeof vi.fn>;
@@ -100,7 +101,10 @@ describe('a refused stored sign-in', () => {
 
     const reauth = useAuthStore.getState().reauth;
     expect(reauth?.method).toBe('token');
-    expect(reauthStart(reauth)).toEqual({ step: 'password', email: '', serverUrl: 'https://mail.example.org', tokenMode: true });
+    __setSsoOnlyForTests(false);
+    try {
+      expect(reauthStart(reauth)).toEqual({ step: 'password', email: '', serverUrl: 'https://mail.example.org', tokenMode: true });
+    } finally { __setSsoOnlyForTests(true); }
   });
 
   it('keeps an account switched to and goes back to the one in use', async () => {
@@ -118,12 +122,22 @@ describe('a refused stored sign-in', () => {
 });
 
 describe('reauthStart', () => {
+  it('single sign-on only: every account signs in again at the one button', () => {
+    for (const method of ['password', 'oauth', 'token', 'device'] as const) {
+      expect(reauthStart({ accountId: A, serverUrl: 'https://m', username: 'u@x', method }))
+        .toEqual({ step: 'choose', email: '', serverUrl: '', tokenMode: false });
+    }
+  });
+
   it('opens a password account on the form and an OAuth one on its sign-in page, filled in', () => {
+    __setSsoOnlyForTests(false);
+    try {
     expect(reauthStart({ accountId: A, serverUrl: 'https://m', username: 'u@x', method: 'password' }))
       .toEqual({ step: 'password', email: 'u@x', serverUrl: 'https://m', tokenMode: false });
     expect(reauthStart({ accountId: A, serverUrl: 'https://m', username: 'u@x', method: 'oauth' }))
       .toEqual({ step: 'confirm', email: 'u@x', serverUrl: 'https://m', tokenMode: false });
     expect(reauthStart(null).step).toBe('choose');
+    } finally { __setSsoOnlyForTests(true); }
   });
 });
 
