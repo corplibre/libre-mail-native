@@ -29,6 +29,8 @@ interface ChooseStepProps {
   /** Libre Corp device account: 'continue' = signed in at the portal, 'portal' = go sign in there. */
   libre?: { mode: 'continue' | 'portal'; email?: string } | null;
   onUseLibre?: () => void;
+  /** Single sign-on only: the one way in. Replaces every other option. */
+  onUseSso?: () => void;
   notice?: { title: string; detail?: string } | null;
   disabled?: boolean;
 }
@@ -51,6 +53,7 @@ export default function ChooseStep({
   onManualSetup,
   libre,
   onUseLibre,
+  onUseSso,
   notice,
   disabled = false,
 }: ChooseStepProps) {
@@ -121,7 +124,17 @@ export default function ChooseStep({
       ) : null}
 
       <View style={styles.options}>
-        {libre && onUseLibre ? (
+        {onUseSso ? (
+          <OptionTile
+            emphasis="primary"
+            title={t('login.sso.title', 'Sign in with Libre Corp')}
+            description={t('login.sso.desc', "Opens your organisation's sign-in page. No app password needed.")}
+            renderIcon={(color, size) => <Server size={size} color={color} />}
+            onPress={onUseSso}
+            disabled={disabled}
+          />
+        ) : null}
+        {onUseSso ? null : libre && onUseLibre ? (
           <OptionTile
             emphasis="primary"
             title={libre.mode === 'continue'
@@ -135,7 +148,7 @@ export default function ChooseStep({
             disabled={disabled}
           />
         ) : null}
-        {hasKnownServer ? (
+        {onUseSso ? null : hasKnownServer ? (
           knownServerUrls.map((url, i) => (
             <OptionTile
               key={url}
@@ -149,7 +162,7 @@ export default function ChooseStep({
           ))
         ) : null}
 
-        {!hasKnownServer ? (
+        {onUseSso ? null : !hasKnownServer ? (
           <OptionTile
             emphasis={libre && onUseLibre ? undefined : 'primary'}
             title={isAddMode ? t('login.mobile.elsewhere_title', 'An account somewhere else') : t('login.mobile.email_title', 'Use my email address')}
@@ -168,7 +181,7 @@ export default function ChooseStep({
           />
         )}
 
-        {!hasKnownServer ? (
+        {onUseSso ? null : !hasKnownServer ? (
           <>
             <Text style={styles.otherWays}>{t('login.mobile.other_ways', 'Other ways to sign in')}</Text>
             <OptionTile
@@ -181,7 +194,7 @@ export default function ChooseStep({
           </>
         ) : null}
 
-        {hasKnownServer ? (
+        {onUseSso ? null : hasKnownServer ? (
           <>
             <OptionTile
               title={t('login.mobile.scan_title', 'Scan a sign-in code')}
@@ -193,10 +206,10 @@ export default function ChooseStep({
         ) : null}
       </View>
 
-      <Pressable onPress={onManualSetup} disabled={disabled} hitSlop={8} style={styles.manual}>
+      {onUseSso ? null : <Pressable onPress={onManualSetup} disabled={disabled} hitSlop={8} style={styles.manual}>
         <Server size={14} color={c.textMuted} />
         <Text style={styles.manualText}>{t('login.mobile.manual', 'Enter server details manually')}</Text>
-      </Pressable>
+      </Pressable>}
     </View>
   );
 }

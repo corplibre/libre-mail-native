@@ -981,7 +981,7 @@
       "qr_hint": "Settings → Security → Link Mobile App shows a code. Point the camera at it.",
       "qr_hint_title": "Open Bulwark on your computer",
       "qr_title": "Sign-in code",
-      "reauth_device_retired": "The company-account sign-in this device used for {account} is no longer offered in this version; nothing was refused by the server. Sign in again with your address to keep using this account. Its mail is kept on this device.",
+      "reauth_device_retired": "The company-account sign-in this device used for {account} is no longer offered in this version; nothing was refused by the server. Sign in again with Libre Corp to keep using this account. Its mail is kept on this device.",
       "reauth_detail": "The server no longer accepts the saved sign-in for {account}. Sign in again to keep using this account.",
       "reauth_title": "Sign in again",
       "scan_desc": "The fastest way in if you're signed in on the web",
@@ -1002,6 +1002,10 @@
       "use_password": "Sign in with a password instead",
       "username_label": "Email or username",
       "your_server": "your server"
+    },
+    "sso": {
+      "title": "Sign in with Libre Corp",
+      "desc": "Opens your organisation's sign-in page. No app password needed."
     },
     "libre": {
       "continue_desc": "Uses the Libre Corp account on this device. No password needed.",
@@ -1033,7 +1037,7 @@
     }
   },
   "offlineWipe": {
-    "hidden_until_sign_in_retired": "The company-account sign-in this device used for {account} is no longer offered in this version. Its mail stays hidden on this device, and is not deleted, until you sign in again with your address.",
+    "hidden_until_sign_in_retired": "The company-account sign-in this device used for {account} is no longer offered in this version. Its mail stays hidden on this device, and is not deleted, until you sign in again with Libre Corp.",
     "hidden_until_sign_in": "The server no longer accepts the saved sign-in for {account}. Its mail stays hidden on this device until you sign in again."
   },
   "org_templates": {

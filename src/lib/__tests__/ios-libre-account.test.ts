@@ -45,10 +45,14 @@ describe('signing in again with the device account', () => {
     } finally { __setSharedAccountOpenForTests(false); }
   });
 
-  it('starts at the filled-in password form while the device-account route is closed', async () => {
+  it('starts at the filled-in password form while the device-account route is closed (and sign-in is not SSO only)', async () => {
     const { reauthStart } = await import('../../screens/login/reauth-start');
-    expect(reauthStart({ accountId: 'a', serverUrl: 'https://m.example', username: 'u@x', method: 'device' }))
-      .toEqual({ step: 'password', email: 'u@x', serverUrl: 'https://m.example', tokenMode: false });
+    const { __setSsoOnlyForTests } = await import('../sso-only');
+    __setSsoOnlyForTests(false);
+    try {
+      expect(reauthStart({ accountId: 'a', serverUrl: 'https://m.example', username: 'u@x', method: 'device' }))
+        .toEqual({ step: 'password', email: 'u@x', serverUrl: 'https://m.example', tokenMode: false });
+    } finally { __setSsoOnlyForTests(true); }
   });
 });
 

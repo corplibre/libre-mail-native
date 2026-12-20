@@ -1,0 +1,59 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const openAuthSessionAsync = vi.fn();
+vi.mock('expo-web-browser', () => ({
+  maybeCompleteAuthSession: () => ({ type: 'failed' }),
+  openAuthSessionAsync: (...a: unknown[]) => openAuthSessionAsync(...a),
+}));
+
+import { loginWithPkce, type OAuthMetadata } from '../oauth-native';
+import { ssoServerUrl, SSO_DEFAULT_SERVER_URL } from '../sso-only';
+
+const metadata: OAuthMetadata = {
+  issuer: 'https://idp.example/oidc',
+  authorization_endpoint: 'https://idp.example/oidc/auth',
+  token_endpoint: 'https://idp.example/oidc/token',
+  scopes_supported: ['openid', 'email', 'profile', 'offline_access'],
+  rex_native_client_id: 'native-client-1',
+  rex_native_redirect_uri: 'bulwarkmobile://auth/callback',
+  rex_native_resource: 'https://x.example/jmap',
+};
+
+beforeEach(() => {
+  openAuthSessionAsync.mockReset();
+  vi.restoreAllMocks();
+});
+
+describe('signing in at the IdP the server names', () => {
+  it('uses the server-named client and redirect, asks for the API resource, and keeps it for refresh', async () => {
+    let authUrl = '';
+    openAuthSessionAsync.mockImplementation(async (url: string) => {
+      authUrl = url;
+      const state = new URL(url).searchParams.get('state');
+      return { type: 'success', url: `bulwarkmobile://auth/callback?code=abc&state=${state}` };
+    });
+    const fetchMock = vi.fn(async (_url: string, init?: { body?: string }) =>
+      new Response(JSON.stringify({ access_token: 'jwt', refresh_token: 'r1', expires_in: 3600, id_token: 'idt' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const tokens = await loginWithPkce('https://x.example', metadata);
+
+    const q = new URL(authUrl).searchParams;
+    expect(q.get('client_id')).toBe('native-client-1');
+    expect(q.get('redirect_uri')).toBe('bulwarkmobile://auth/callback');
+    expect(q.get('resource')).toBe('https://x.example/jmap');
+    expect(q.get('code_challenge_method')).toBe('S256');
+    const body = new URLSearchParams(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.get('resource')).toBe('https://x.example/jmap');
+    expect(body.get('client_id')).toBe('native-client-1');
+    expect(tokens).toMatchObject({ accessToken: 'jwt', refreshToken: 'r1', clientId: 'native-client-1', resource: 'https://x.example/jmap', tokenEndpoint: metadata.token_endpoint });
+  });
+});
+
+describe('the sign-in server', () => {
+  it('is the one the MDM names (https), else the built-in', () => {
+    expect(ssoServerUrl(null)).toBe(SSO_DEFAULT_SERVER_URL);
+    expect(ssoServerUrl({ serverUrl: 'http://insecure.example' })).toBe(SSO_DEFAULT_SERVER_URL);
+    expect(ssoServerUrl({ serverUrl: 'https://mail.example.org/' })).toBe('https://mail.example.org');
+  });
+});

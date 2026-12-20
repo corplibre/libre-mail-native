@@ -1,5 +1,6 @@
 import type { ReauthTarget } from '../../stores/auth-store';
 import { SHARED_ACCOUNT_OPEN } from '../../lib/libre-account';
+import { SSO_ONLY } from '../../lib/sso-only';
 
 export type LoginStepName = 'choose' | 'email' | 'server' | 'confirm' | 'password';
 
@@ -18,6 +19,8 @@ export function reauthStart(reauth: ReauthTarget | null): {
   serverUrl: string;
   tokenMode: boolean;
 } {
+  // Single sign-on only: every account signs in again at the one button, whatever it was signed in with.
+  if (SSO_ONLY) return { step: 'choose', email: '', serverUrl: '', tokenMode: false };
   if (reauth?.method === 'device' && !SHARED_ACCOUNT_OPEN) {
     return { step: 'password', email: reauth.username, serverUrl: reauth.serverUrl, tokenMode: false };
   }

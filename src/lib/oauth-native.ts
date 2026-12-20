@@ -37,6 +37,11 @@ export interface OAuthMetadata {
   registration_endpoint?: string;
   scopes_supported?: string[];
   prompt_values_supported?: string[];
+  // Libre Corp - Mail: the IdP client registered for this app, its redirect URI and the API resource to ask for
+  // (Mailflare src/lib/rex/oauth-metadata.ts). A server that names them is signed in to with exactly these.
+  rex_native_client_id?: string;
+  rex_native_redirect_uri?: string;
+  rex_native_resource?: string;
 }
 
 const DISCOVERY_TIMEOUT_MS = 8_000;
@@ -171,6 +176,13 @@ export function pkceScopes(metadata: OAuthMetadata): string {
  * the webmail's client id.
  */
 async function pkceClient(serverUrl: string, metadata: OAuthMetadata): Promise<LoginClient> {
+  if (typeof metadata.rex_native_client_id === 'string' && metadata.rex_native_client_id) {
+    return {
+      clientId: metadata.rex_native_client_id,
+      redirectUri: typeof metadata.rex_native_redirect_uri === 'string' && metadata.rex_native_redirect_uri ? metadata.rex_native_redirect_uri : HANDOFF_REDIRECT_URI,
+      scope: pkceScopes(metadata),
+    };
+  }
   const onServer = sameHost(metadata.authorization_endpoint, serverUrl) && sameHost(metadata.token_endpoint, serverUrl);
   const stalwart = !!metadata.scopes_supported?.some((s) => typeof s === 'string' && s.startsWith(DATA_SCOPE_PREFIX));
   if (onServer || stalwart) {
@@ -231,6 +243,8 @@ export async function loginWithPkce(
     code_challenge: challenge,
     code_challenge_method: 'S256',
   });
+  const resource = typeof metadata.rex_native_resource === 'string' && metadata.rex_native_resource ? metadata.rex_native_resource : undefined;
+  if (resource) params.set('resource', resource);
   if (opts?.addAccount) params.set('prompt', addAccountPrompt(metadata));
   const authUrl = `${metadata.authorization_endpoint}${metadata.authorization_endpoint.includes('?') ? '&' : '?'}${params.toString()}`;
 
@@ -264,6 +278,7 @@ export async function loginWithPkce(
     client_id: clientId,
     redirect_uri: redirectUri,
     code_verifier: verifier,
+    ...(resource ? { resource } : {}),
   });
   // The code and verifier follow a redirect only within the token endpoint's
   // own host, which may be an identity provider's rather than the server's.
@@ -295,6 +310,7 @@ export async function loginWithPkce(
     tokenEndpoint: metadata.token_endpoint,
     clientId,
     source: 'native',
+    ...(resource ? { resource } : {}),
     // Kept for ending the provider's session at sign-out (endProviderSession).
     ...(typeof data.id_token === 'string' && data.id_token ? { idToken: data.id_token } : {}),
   };
@@ -315,12 +331,13 @@ export async function loginWithPkce(
 export function buildEndSessionUrl(
   serverUrl: string,
   metadata: Pick<OAuthMetadata, 'end_session_endpoint'>,
-  tokens: Pick<OAuthTokens, 'clientId' | 'idToken'>,
+  tokens: Pick<OAuthTokens, 'clientId' | 'idToken'> & { resource?: string },
 ): { url: string; returnUrl: string } | null {
   const endpoint = metadata.end_session_endpoint;
   if (typeof endpoint !== 'string' || !/^https?:\/\//i.test(endpoint)) return null;
   if (!/^https:\/\//i.test(endpoint) && !sameHost(endpoint, serverUrl)) return null;
-  const registered = tokens.clientId !== DEFAULT_CLIENT_ID && tokens.clientId !== MOBILE_CLIENT_ID;
+  // A client the server named (resource is set) has its own registered URIs: no logout redirect is sent for it.
+  const registered = tokens.clientId !== DEFAULT_CLIENT_ID && tokens.clientId !== MOBILE_CLIENT_ID && !tokens.resource;
   const params = new URLSearchParams({ client_id: tokens.clientId });
   if (tokens.idToken) params.set('id_token_hint', tokens.idToken);
   if (registered) params.set('post_logout_redirect_uri', REGISTERED_LOGOUT_REDIRECT_URI);

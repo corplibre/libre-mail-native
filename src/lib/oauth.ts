@@ -33,6 +33,9 @@ export interface OAuthTokens {
   // The OIDC id token of the sign-in, kept for ending the provider's
   // session at sign-out (id_token_hint). A refresh may hand out a new one.
   idToken?: string;
+  // The API resource the sign-in asked for (RFC 8707). The IdP hands out a JWT access token for it, and has to be
+  // asked again on every refresh, or it answers with an opaque token the mail server cannot check.
+  resource?: string;
 }
 
 export type HandoffResult =
@@ -878,6 +881,7 @@ export async function refreshOAuthAccessToken(tokens: OAuthTokens): Promise<OAut
           grant_type: 'refresh_token',
           refresh_token: tokens.refreshToken!,
           client_id: tokens.clientId,
+          ...(tokens.resource ? { resource: tokens.resource } : {}),
         });
         // The refresh token goes in the body: a redirect to another host than
         // the token endpoint's own comes back unfollowed (a transient failure
@@ -937,6 +941,7 @@ export async function refreshOAuthAccessToken(tokens: OAuthTokens): Promise<OAut
           tokenEndpoint: tokens.tokenEndpoint,
           clientId: tokens.clientId,
           source: tokens.source,
+          ...(tokens.resource ? { resource: tokens.resource } : {}),
           idToken: typeof data.id_token === 'string' && data.id_token ? data.id_token : tokens.idToken,
         };
         rememberRotation(cacheKey, next);

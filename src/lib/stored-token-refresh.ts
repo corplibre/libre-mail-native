@@ -68,6 +68,7 @@ export async function freshStoredCredentials(
       tokenEndpoint: base.tokenEndpoint!,
       clientId: base.clientId!,
       source: base.tokenSource,
+      ...(base.resource ? { resource: base.resource } : {}),
     });
     const tokens = {
       accessToken: next.accessToken,

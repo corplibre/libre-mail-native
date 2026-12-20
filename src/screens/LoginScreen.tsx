@@ -40,6 +40,7 @@ import { loginBackAction } from './login/login-back';
 import { reauthStart, type LoginStepName } from './login/reauth-start';
 import { isSignInCancelled } from '../lib/sign-in-abort';
 import { distinctServerUrls } from '../lib/account-labels';
+import { SSO_ONLY, ssoServerUrl } from '../lib/sso-only';
 
 interface LoginScreenProps {
   onLogin?: () => void;
@@ -89,6 +90,7 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
   const login = useAuthStore((state) => state.login);
   const loginWithToken = useAuthStore((state) => state.loginWithToken);
   const loginWithDeviceAccount = useAuthStore((state) => state.loginWithDeviceAccount);
+  const loginViaOAuth = useAuthStore((state) => state.loginViaOAuth);
   const loginViaWebmail = useAuthStore((state) => state.loginViaWebmail);
   const loginViaPairing = useAuthStore((state) => state.loginViaPairing);
   const clearError = useAuthStore((state) => state.clearError);
@@ -340,7 +342,7 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
   // Organisation configuration (MDM): applied once, on a fresh sign-in only.
   const managedApplied = React.useRef(false);
   React.useEffect(() => {
-    if (isAddMode || reauth || managedApplied.current) return;
+    if (SSO_ONLY || isAddMode || reauth || managedApplied.current) return;
     managedApplied.current = true;
     void (async () => {
       const plan = planManagedSignIn(await readManagedConfig());
@@ -725,7 +727,25 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
             notice={chooseNotice}
             onScan={() => setScannerVisible(true)}
             onUseEmail={() => goTo('email')}
-            libre={libre}
+            libre={SSO_ONLY ? null : libre}
+            onUseSso={SSO_ONLY ? async () => {
+              const attempt = beginAttempt();
+              setBusy('connecting');
+              setNotice(null);
+              const wasAuthenticated = useAuthStore.getState().isAuthenticated;
+              let target: string = ssoServerUrl(null);
+              try {
+                target = ssoServerUrl(await readManagedConfig());
+                await loginViaOAuth(target, { addAccount: isAddMode, signal: attempt.signal });
+                if (!isLive(attempt)) return;
+                finishIfSignedIn(wasAuthenticated);
+              } catch (err) {
+                if (!isLive(attempt) || isSignInCancelled(err)) return;
+                setNotice(describeLoginError(err, { serverUrl: target, t }));
+              } finally {
+                if (endAttempt(attempt)) setBusy(null);
+              }
+            } : undefined}
             onUseLibre={async () => {
               if (libre?.mode === 'portal') { await openLibrePortal().catch(() => undefined); return; }
               const attempt = beginAttempt();

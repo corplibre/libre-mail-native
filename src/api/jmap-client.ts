@@ -86,6 +86,8 @@ export interface StoredCredentials {
   expiresAt?: number;
   tokenEndpoint?: string;
   clientId?: string;
+  // API resource the OAuth sign-in asked for; sent again on refresh (lib/oauth OAuthTokens.resource).
+  resource?: string;
   tokenSource?: OAuthTokenSource;
   // The OIDC id token of a browser sign-in, for ending the provider's
   // session at sign-out (lib/oauth-native endProviderSession).
@@ -506,6 +508,7 @@ export class JMAPClient {
       tokenEndpoint: tokens.tokenEndpoint,
       clientId: tokens.clientId,
       tokenSource: tokens.source,
+      ...(tokens.resource ? { resource: tokens.resource } : {}),
       ...(tokens.idToken ? { idToken: tokens.idToken } : {}),
     };
 
@@ -564,6 +567,7 @@ export class JMAPClient {
       expiresAt: next.expiresAt,
       tokenEndpoint: next.tokenEndpoint,
       clientId: next.clientId,
+      ...(next.resource ?? base.resource ? { resource: next.resource ?? base.resource } : {}),
       idToken: next.idToken ?? base.idToken,
     };
     if (inUse) this.credentials = updated;
@@ -619,6 +623,7 @@ export class JMAPClient {
         tokenEndpoint: credentials.tokenEndpoint,
         clientId: credentials.clientId,
         source: credentials.tokenSource,
+        ...(credentials.resource ? { resource: credentials.resource } : {}),
       },
     };
   }
@@ -634,6 +639,7 @@ export class JMAPClient {
       tokenEndpoint: creds.tokenEndpoint,
       clientId: creds.clientId,
       source: creds.tokenSource,
+      ...(creds.resource ? { resource: creds.resource } : {}),
       ...(creds.idToken ? { idToken: creds.idToken } : {}),
     };
   }
