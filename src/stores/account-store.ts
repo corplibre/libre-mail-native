@@ -19,6 +19,12 @@ export interface AccountEntry {
   // expired, a server moved to Stalwart 1.0): the account stays, and the
   // user is asked to sign in to it again.
   needsSignIn?: boolean;
+  // With needsSignIn: the server did not refuse anything. The account was
+  // signed in through the Libre Corp device account, a route this build has
+  // closed (lib/libre-account.ts SHARED_ACCOUNT_OPEN), so it has to be signed
+  // in again by the normal route. Its data is kept hidden until then, with no
+  // deletion date (lib/refused-accounts.ts).
+  signInRetired?: boolean;
   isDefault: boolean;
   // JMAP primary account id (from the session's primaryAccounts). Recorded
   // when push is set up so a relay payload can be routed to this entry.
