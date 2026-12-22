@@ -2,10 +2,20 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, View, Text, StyleSheet, Pressable, Linking, ActivityIndicator, Platform } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import {
-  Key, Smartphone, Lock, Eye, EyeOff, ShieldCheck, Monitor, Trash2,
-  Plus, Shield, Terminal, Check, ExternalLink, Calendar, X,
+  Key, Smartphone, Lock, Eye, EyeOff, Trash2,
+  Plus, Shield, Check, ExternalLink, Calendar, X,
+  KeyRound,
+  Password, PlugConnected, Certificate,
 } from '../icons';
-import { SettingsSection, SettingItem, ToggleSwitch } from './settings-section';
+import { SettingsSection, SettingItem, Select, ToggleSwitch } from './settings-section';
+import { toast } from '../../stores/toast-store';
+import {
+  APP_LOCK_GRACE_OPTIONS,
+  authenticateDevice,
+  isAppLockAvailable,
+  syncNativeAppLockEnabled,
+  type AppLockGraceSeconds,
+} from '../../lib/app-lock';
 import Input from '../Input';
 import Button from '../Button';
 import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
@@ -116,7 +126,7 @@ function ClientCertSection() {
       description={copy.description}
     >
       <View style={styles.certRow}>
-        <ShieldCheck size={18} color={certAlias ? c.success : c.mutedForeground} />
+        <Certificate size={18} color={certAlias ? c.success : c.mutedForeground} />
         <View style={{ flex: 1 }}>
           <Text style={styles.certStatus}>
             {certAlias
@@ -148,17 +158,92 @@ function ClientCertSection() {
 function ScreenPrivacySection() {
   const t = useLocaleStore((s) => s.t);
   const blockScreenshots = useSettingsStore((s) => s.blockScreenshots);
+  const appLockEnabled = useSettingsStore((s) => s.appLockEnabled);
+  const appLockGraceSeconds = useSettingsStore((s) => s.appLockGraceSeconds);
   const update = useSettingsStore((s) => s.updateSetting);
+  const [lockBusy, setLockBusy] = useState(false);
+
+  const toggleAppLock = async (next: boolean) => {
+    if (lockBusy) return;
+    setLockBusy(true);
+    try {
+      if (next) {
+        const availability = await isAppLockAvailable();
+        if (!availability.available) {
+          toast.error(t(
+            'settings.security.app_lock.unavailable',
+            'Set up a PIN, pattern, fingerprint, or face unlock in your device settings first.',
+          ));
+          return;
+        }
+      }
+      const ok = await authenticateDevice(
+        next
+          ? t('settings.security.app_lock.enable_title', 'Turn on screen unlock')
+          : t('settings.security.app_lock.disable_title', 'Turn off screen unlock'),
+        t('settings.security.app_lock.prompt_subtitle', 'Confirm your device credentials to continue.'),
+      );
+      if (!ok) return;
+      update('appLockEnabled', next);
+      await syncNativeAppLockEnabled(next);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('settings.security.app_lock.failed', 'Could not verify your device credentials.'));
+    } finally {
+      setLockBusy(false);
+    }
+  };
+
+  const graceLabel = (seconds: AppLockGraceSeconds) => {
+    if (seconds === 0) return t('settings.security.app_lock.grace_immediate', 'Immediately');
+    if (seconds === 30) return t('settings.security.app_lock.grace_30s', '30 seconds');
+    if (seconds === 60) return t('settings.security.app_lock.grace_1m', '1 minute');
+    if (seconds === 300) return t('settings.security.app_lock.grace_5m', '5 minutes');
+    return t('settings.security.app_lock.grace_15m', '15 minutes');
+  };
+
   return (
-    <SettingsSection title={t('settings.security.screen_privacy.title', "Screen privacy")}>
-      <SettingItem
-        label={t('settings.security.screen_privacy.block_screenshots', "Block screenshots")}
-        description={t('settings.security.screen_privacy.block_screenshots_description', "Stops screenshots and screen recordings of the app and hides its content in the recent apps view.")}
-        noBorder
-      >
-        <ToggleSwitch checked={blockScreenshots} onChange={(v) => update('blockScreenshots', v)} />
-      </SettingItem>
-    </SettingsSection>
+    <View style={{ gap: spacing.xxxl }}>
+      <SettingsSection title={t('settings.security.app_lock.title', 'Screen unlock')}>
+        <SettingItem
+          label={t('settings.security.app_lock.label', 'Require screen unlock')}
+          description={t('settings.security.app_lock.description', 'Ask for your fingerprint, face, or device PIN when opening Bulwark. Notifications stay hidden on the lock screen while enabled.')}
+          noBorder={!appLockEnabled}
+        >
+          <ToggleSwitch
+            checked={appLockEnabled}
+            disabled={lockBusy}
+            onChange={(v) => { void toggleAppLock(v); }}
+            accessibilityLabel={t('settings.security.app_lock.label', 'Require screen unlock')}
+          />
+        </SettingItem>
+        {appLockEnabled && (
+          <SettingItem
+            label={t('settings.security.app_lock.grace_label', 'Lock after')}
+            description={t('settings.security.app_lock.grace_description', 'How long Bulwark can stay in the background before locking again.')}
+            noBorder
+          >
+            <Select
+              value={String(appLockGraceSeconds)}
+              onChange={(v) => update('appLockGraceSeconds', Number(v) as AppLockGraceSeconds)}
+              options={APP_LOCK_GRACE_OPTIONS.map((seconds) => ({
+                value: String(seconds),
+                label: graceLabel(seconds),
+              }))}
+            />
+          </SettingItem>
+        )}
+      </SettingsSection>
+
+      <SettingsSection title={t('settings.security.screen_privacy.title', "Screen privacy")}>
+        <SettingItem
+          label={t('settings.security.screen_privacy.block_screenshots', "Block screenshots")}
+          description={t('settings.security.screen_privacy.block_screenshots_description', "Stops screenshots and screen recordings of the app and hides its content in the recent apps view.")}
+          noBorder
+        >
+          <ToggleSwitch checked={blockScreenshots} onChange={(v) => update('blockScreenshots', v)} />
+        </SettingItem>
+      </SettingsSection>
+    </View>
   );
 }
 
@@ -269,7 +354,7 @@ function PasswordChangeSection({ otpEnabled }: { otpEnabled: boolean }) {
             loading={saving}
             disabled={saving || !currentPwd || !newPwd || !confirmPwd || (otpEnabled && !otpCode.trim())}
             onPress={() => { void submit(); }}
-            icon={<Key size={14} color={c.primaryForeground} />}
+            icon={<Password size={14} color={c.primaryForeground} />}
           >
             {t('settings.security.password.change', "Change password")}
           </Button>
@@ -679,7 +764,7 @@ function EmailClientSection() {
   return (
     <View style={{ gap: spacing.md }}>
       <View style={styles.headerRow}>
-        <Monitor size={16} color={c.mutedForeground} />
+        <PlugConnected size={16} color={c.mutedForeground} />
         <Text style={styles.headerTitle}>{t('settings.security.email_client.title', 'Use your mail in other apps')}</Text>
       </View>
       <Text style={styles.panelHint}>
@@ -1187,7 +1272,7 @@ export function AccountSecuritySettings() {
             <EmailClientSection />
 
             <CredentialSection
-              icon={Smartphone}
+              icon={Password}
               title={t('settings.security.app_passwords.title', "App Passwords")}
               description={t('settings.security.app_passwords.description', "Generate passwords for other mail clients that can't do interactive login.")}
               nameLabel={t('settings.security.app_passwords.name_label', "Name")}
@@ -1198,7 +1283,7 @@ export function AccountSecuritySettings() {
             />
 
             <CredentialSection
-              icon={Terminal}
+              icon={KeyRound}
               title={t('settings.security.api_keys.title', "API Keys")}
               description={t('settings.security.api_keys.description', "Create API keys for scripts and integrations that talk to the server directly")}
               nameLabel={t('settings.security.api_keys.name_label', "Key Name")}

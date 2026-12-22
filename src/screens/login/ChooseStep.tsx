@@ -72,9 +72,6 @@ export default function ChooseStep({
       {isAddMode ? (
         <View style={styles.addHeading}>
           <Text style={styles.title}>{t('login.mobile.add_title', 'Add another account')}</Text>
-          {accounts.length > 0 ? (
-            <Text style={styles.subtitle}>{t('login.mobile.add_subtitle', "You're signed in to these already.")}</Text>
-          ) : null}
         </View>
       ) : (
         <View style={styles.branding}>
@@ -167,7 +164,6 @@ export default function ChooseStep({
               key={url}
               emphasis={i === 0 ? 'primary' : undefined}
               title={t('login.mobile.known_server_title', 'Another account on {host}', { host: serverHostLabel(url) })}
-              description={t('login.mobile.known_server_desc', "We already know this server, so there's no setup")}
               renderIcon={(color, size) => <Plus size={size} color={color} />}
               onPress={() => onUseKnownServer(url)}
               disabled={disabled}
@@ -179,7 +175,6 @@ export default function ChooseStep({
           <OptionTile
             emphasis={libre && onUseLibre ? undefined : 'primary'}
             title={isAddMode ? t('login.mobile.elsewhere_title', 'An account somewhere else') : t('login.mobile.email_title', 'Use my email address')}
-            description={t('login.mobile.email_desc', "We'll find your mail server")}
             renderIcon={(color, size) => <Mail size={size} color={color} />}
             onPress={onUseEmail}
             disabled={disabled}
@@ -187,7 +182,6 @@ export default function ChooseStep({
         ) : (
           <OptionTile
             title={isAddMode ? t('login.mobile.elsewhere_title', 'An account somewhere else') : t('login.mobile.email_title', 'Use my email address')}
-            description={t('login.mobile.email_desc', "We'll find your mail server")}
             renderIcon={(color, size) => <Mail size={size} color={color} />}
             onPress={onUseEmail}
             disabled={disabled}
@@ -199,7 +193,6 @@ export default function ChooseStep({
             <Text style={styles.otherWays}>{t('login.mobile.other_ways', 'Other ways to sign in')}</Text>
             <OptionTile
               title={t('login.mobile.scan_title', 'Scan a sign-in code')}
-              description={t('login.mobile.scan_desc', "The fastest way in if you're signed in on the web")}
               renderIcon={(color, size) => <QrCode size={size} color={color} />}
               onPress={onScan}
               disabled={disabled}
@@ -247,7 +240,11 @@ function makeStyles(c: ThemePalette) {
 
     notice: { marginTop: -spacing.xs },
     otherWays: { ...typography.caption, color: c.textMuted, marginTop: spacing.sm },
-    options: { gap: spacing.md },
+    options: {
+      gap: 0,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: c.border,
+    },
 
     manual: {
       flexDirection: 'row',

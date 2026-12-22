@@ -14,6 +14,8 @@ import { SafeAreaView, useHeaderBesideWindowControls } from '../lib/window-contr
 import { useFocusEffect } from '@react-navigation/native';
 import { monthButtonAccessibilityLabel } from '../lib/calendar-a11y';
 import { useBackWhileFocused } from '../lib/use-back-while-focused';
+import { rememberSharedDefault } from '../lib/collection-defaults';
+import { useAuthStore } from '../stores/auth-store';
 import { TASK_CHIP_ID_PREFIX, multiDayCount } from '../lib/calendar-time-grid';
 import { taskChips, visibleTasks } from '../lib/calendar-tasks';
 import {
@@ -22,12 +24,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns3,
-  Columns4,
-  Grid3x3,
   ListChecks,
-  Rows2,
   Search,
-  Square,
+  Columns1, LayoutGrid, LayoutList, Calendar as CalendarIcon,
 } from '../components/icons';
 import { HeaderMenuButton, headerLeadingButton, screenHeaderRow } from '../components/ScreenHeader';
 import {
@@ -46,12 +45,14 @@ import { CalendarAccountChangedError, calendarOperationScope, useCalendarStore }
 import { useSettingsStore } from '../stores/settings-store';
 import { appendEventNote } from '../lib/calendar-event-note';
 import { toast } from '../stores/toast-store';
-import { CalendarFrame } from '../components/calendar/calendar-frame-icon';
 import { MonthView } from '../components/calendar/MonthView';
 import { MonthScrollView } from '../components/calendar/MonthScrollView';
 import { WeekView } from '../components/calendar/WeekView';
 import { TimeGridScrollView } from '../components/calendar/TimeGridScrollView';
 import { AgendaView } from '../components/calendar/AgendaView';
+import { PhoneWeekStrip } from '../components/calendar/PhoneWeekStrip';
+import { isInactiveEvent } from '../lib/calendar-participants';
+import { gridReplyState } from '../lib/calendar-reply-state';
 import { EventDetailSheet } from '../components/calendar/EventDetailSheet';
 import { EventModal } from '../components/calendar/EventModal';
 import {
@@ -120,6 +121,7 @@ import { shareEventICS } from '../lib/calendar-ics-export';
 import * as Clipboard from 'expo-clipboard';
 import type { Calendar, CalendarEvent } from '../api/types';
 import { OrgAnnouncementBanner } from '../components/OrgAnnouncementBanner';
+import { OfflineBanner } from '../components/OfflineBanner';
 
 type ViewMode = 'month' | 'week' | '3day' | 'day' | 'agenda';
 
@@ -187,12 +189,16 @@ export default function CalendarScreen() {
   const contacts = useContactsStore((s) => s.contacts);
   const calendarTimeZone = useSettingsStore((s) => s.calendarTimeZone);
 
+  const { width: windowWidth } = useWindowDimensions();
+  const isPhone = windowWidth < 600;
   // "Today" is the day on a clock in the calendar's time zone.
   const [selectedDate, setSelectedDate] = React.useState(displayNow);
   const initialViewMode: ViewMode =
     calendarDefaultView === 'week' || calendarDefaultView === 'day' || calendarDefaultView === 'agenda'
       ? calendarDefaultView
-      : 'month';
+      : isPhone
+        ? 'agenda'
+        : 'month';
   const [viewMode, setViewMode] = React.useState<ViewMode>(initialViewMode);
 
   // Scroll window (#759, webmail calendar-app): every view shows a window of
@@ -214,7 +220,6 @@ export default function CalendarScreen() {
   // The sideways-scrolling week and day grids assume a left-to-right strip;
   // right-to-left layouts keep them paged.
   // Wider windows show more days in the multi-day view.
-  const { width: windowWidth } = useWindowDimensions();
   const multiDays = multiDayCount(windowWidth);
   const freeScroll =
     calendarFreeScroll
@@ -373,12 +378,12 @@ export default function CalendarScreen() {
   }, [allCalendars, taskOnlyCalendarIds]);
 
   // Task lists go below the calendars in the drawer while their tasks are on
-  // the grid; the agenda draws no tasks, so it lists none (#1589).
+  // the grid (#1589).
   const drawerTaskLists = React.useMemo(() => {
-    if (!enableCalendarTasks || !showTasksOnCalendar || viewMode === 'agenda' || taskOnlyCalendarIds.length === 0) return [];
+    if (!enableCalendarTasks || !showTasksOnCalendar || taskOnlyCalendarIds.length === 0) return [];
     const taskOnly = new Set(taskOnlyCalendarIds);
     return allCalendars.filter((cal) => taskOnly.has(cal.id));
-  }, [allCalendars, taskOnlyCalendarIds, enableCalendarTasks, showTasksOnCalendar, viewMode]);
+  }, [allCalendars, taskOnlyCalendarIds, enableCalendarTasks, showTasksOnCalendar]);
 
   // The Tasks sheet keeps the full list but with task lists sorted first, so
   // its create-picker (which defaults to the first writable calendar) targets
@@ -573,8 +578,8 @@ export default function CalendarScreen() {
   // The views, listed at the top of the drawer.
   const viewOptions = React.useMemo<DrawerViewOption[]>(
     () => [
-      { key: 'agenda', label: t('calendar.views.schedule', 'Schedule'), Icon: Rows2 },
-      { key: 'day', label: t('calendar.views.day', 'Day'), Icon: Square },
+      { key: 'agenda', label: t('calendar.views.schedule', 'Schedule'), Icon: LayoutList },
+      { key: 'day', label: t('calendar.views.day', 'Day'), Icon: Columns1 },
       {
         key: '3day',
         label: multiDays === 3
@@ -582,8 +587,8 @@ export default function CalendarScreen() {
           : t('calendar.views.n_days', '{count, plural, one {# day} other {# days}}', { count: multiDays }),
         Icon: Columns3,
       },
-      { key: 'week', label: t('calendar.views.week', 'Week'), Icon: Columns4 },
-      { key: 'month', label: t('calendar.views.month', 'Month'), Icon: Grid3x3 },
+      { key: 'week', label: t('calendar.views.week', 'Week'), Icon: Columns3 },
+      { key: 'month', label: t('calendar.views.month', 'Month'), Icon: LayoutGrid },
     ],
     [t, multiDays],
   );
@@ -668,7 +673,7 @@ export default function CalendarScreen() {
         return;
       }
       const occurrence = target.recurrenceId;
-      Alert.alert(event.title.replace(/^[☐☑]\s*/, '') || t('calendar.tasks.no_title', '(No title)'), undefined, [
+      Alert.alert(event.title || t('calendar.tasks.no_title', '(No title)'), undefined, [
         { text: t('common.cancel', 'Cancel'), style: 'cancel' },
         { text: t('calendar.tasks.open_task', 'Open task'), onPress: openTask },
         {
@@ -1072,6 +1077,15 @@ export default function CalendarScreen() {
   );
 
   const titleDate = (monthPanelOpen && panelMonth) || visibleDate || focus.date;
+  const isStripEventHollow = React.useCallback(
+    (event: CalendarEvent) =>
+      isInactiveEvent(event, currentUserEmails) || gridReplyState(event, currentUserEmails) !== null,
+    [currentUserEmails],
+  );
+  const handleStepWeek = React.useCallback(
+    (days: number) => jumpTo(addDays(visibleDate || focus.date, days)),
+    [jumpTo, visibleDate, focus.date],
+  );
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
@@ -1109,6 +1123,9 @@ export default function CalendarScreen() {
           </View>
         </Pressable>
         <View style={styles.headerActions}>
+          {loading && (
+            <ActivityIndicator size="small" color={c.textMuted} style={styles.headerSpinner} />
+          )}
           <Pressable
             style={styles.headerBtn}
             onPress={() => {
@@ -1154,7 +1171,7 @@ export default function CalendarScreen() {
             accessibilityRole="button"
             accessibilityLabel={t('calendar.events.go_to_today', 'Go to today')}
           >
-            <CalendarFrame size={26} color={c.text} strokeWidth={1.75} />
+            <CalendarIcon size={24} color={c.text} />
             <Text style={styles.todayIconText} allowFontScaling={false}>
               {dayNumberLabel(displayNow(), system)}
             </Text>
@@ -1172,6 +1189,7 @@ export default function CalendarScreen() {
           )}
         </View>
       </View>
+      <OfflineBanner />
       <OrgAnnouncementBanner />
 
       {monthPanelOpen && (
@@ -1271,31 +1289,39 @@ export default function CalendarScreen() {
           />
         )}
         {viewMode === 'agenda' && (
-          <AgendaView
-            key={windowKey}
-            focus={focus}
-            window={scrollWindow}
-            loaded={loadedWindow}
-            onExtendStart={scrollWindow.canExtendStart && freeScroll ? extendWindowStart : undefined}
-            onExtendEnd={scrollWindow.canExtendEnd && freeScroll ? extendWindowEnd : undefined}
-            loadingEdge={loadingEdge}
-            isLoading={rangeLoading}
-            onVisibleDateChange={setVisibleDate}
-            events={events}
-            eventsByDay={eventsByDay}
-            calendars={calendars}
-            timeFormat={calendarTimeFormat}
-            weekStartsOn={calendarFirstDayOfWeek}
-            currentUserEmails={currentUserEmails}
-            onSelectEvent={handleSelectEvent}
-            onCreateAt={openCreate}
-          />
-        )}
-
-        {loading && (
-          <View style={styles.loadingBadge} pointerEvents="none">
-            <ActivityIndicator size="small" color={c.textMuted} />
-          </View>
+          <>
+            {isPhone && (
+              <PhoneWeekStrip
+                day={visibleDate || focus.date}
+                weekStartsOn={calendarFirstDayOfWeek}
+                events={events}
+                calendars={calendars}
+                isHollow={isStripEventHollow}
+                onPickDay={jumpTo}
+                onStepWeek={handleStepWeek}
+              />
+            )}
+            <AgendaView
+              key={windowKey}
+              focus={focus}
+              window={scrollWindow}
+              loaded={loadedWindow}
+              onExtendStart={scrollWindow.canExtendStart && freeScroll ? extendWindowStart : undefined}
+              onExtendEnd={scrollWindow.canExtendEnd && freeScroll ? extendWindowEnd : undefined}
+              loadingEdge={loadingEdge}
+              isLoading={rangeLoading}
+              onVisibleDateChange={setVisibleDate}
+              events={events}
+              eventsByDay={eventsByDay}
+              calendars={calendars}
+              timeFormat={calendarTimeFormat}
+              weekStartsOn={calendarFirstDayOfWeek}
+              currentUserEmails={currentUserEmails}
+              onSelectEvent={handleSelectEvent}
+              onCreateAt={openCreate}
+              phone={isPhone}
+            />
+          </>
         )}
       </View>
 
@@ -1376,7 +1402,10 @@ export default function CalendarScreen() {
         onImport={() => { setSidebarVisible(false); setImportVisible(true); }}
         onManageSubscriptions={() => { setSidebarVisible(false); setSubscriptionsVisible(true); }}
         onCreate={() => { setSidebarVisible(false); setCalendarEditTarget({ mode: 'create' }); }}
-        onSetDefault={(cal) => { setDefaultCalendar(cal.id).catch(reportError); }}
+        onSetDefault={(cal) => {
+          rememberSharedDefault('calendar', cal, useAuthStore.getState().activeAccountId);
+          if (!cal.isShared) setDefaultCalendar(cal.id).catch(reportError);
+        }}
         onSetColor={handleSetCalendarColor}
         onResetColor={(cal) => {
           // Drop the local override; the auto-assign effect picks a fresh
@@ -1490,11 +1519,9 @@ function makeStyles(c: ThemePalette) {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },
-  errorText: { ...typography.caption, color: c.errorForeground },
+  errorText: { ...typography.caption, color: c.error },
 
   content: { flex: 1 },
-
-  // Loading shows as a small spinner over the view's top corner.
-  loadingBadge: { position: 'absolute', top: spacing.xs, right: spacing.md },
+  headerSpinner: { marginRight: spacing.xs },
   });
 }

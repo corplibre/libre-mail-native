@@ -14,16 +14,17 @@ import type { Attachment, Email, EmailAddress, JMAPMethodCall, Mailbox, Thread }
 import { textFilter } from '../lib/search-utils';
 import { snippetFilterFor, type SearchSnippetResult } from '../lib/search-snippet';
 import { sanitizeDisplayName } from '../lib/rfc5322-mailbox';
-import { generateMessageId, stripMessageIdBrackets } from '../lib/email-threading';
+import { generateMessageId, isThreadingMessageId, stripMessageIdBrackets } from '../lib/email-threading';
 import { buildMdnMessage, type MdnOptions } from '../lib/mdn';
 import { hasTruncatedDisplayedBody } from '../lib/email-body';
 import { withInlineBodyParts } from '../lib/email-inline-parts';
 import { stalwartStateWentBack } from './stalwart-state';
 import { isTransientNetworkError } from '../lib/network-error';
-import { LIST_AUTH_RESULTS_PROPERTY } from '../lib/email-headers';
+import { LIST_AUTH_RESULTS_PROPERTY, LIST_RECEIVED_PROPERTY } from '../lib/email-headers';
 import { messagePriorityHeaders, type MessagePriority } from '../lib/message-priority';
 import { submissionEnvelopeParameters } from '../lib/submission-options';
 import { outgoingTagKeywordMap } from '../lib/compose-tags';
+import { draftSignatureProperty } from '../lib/draft-signature';
 
 const EMAIL_SUMMARY_PROPERTIES = [
   'id', 'threadId', 'mailboxIds', 'keywords', 'size',
@@ -38,6 +39,7 @@ export const EMAIL_LIST_PROPERTIES = [
   // The sender check, so a list row shows a warning shield instead of the
   // favicon or photo of a forged From (webmail #1439).
   LIST_AUTH_RESULTS_PROPERTY,
+  LIST_RECEIVED_PROPERTY,
 ];
 
 // The viewer derives reply threading (In-Reply-To/References), Reply-To
@@ -367,22 +369,47 @@ export interface MailboxChangesResult {
   created: string[];
   updated: string[];
   destroyed: string[];
+  /**
+   * The created and updated folders, read in the same request by result
+   * reference. Absent when either Mailbox/get failed (more ids than one get
+   * takes): the caller reads them with getMailboxesByIds.
+   */
+  fetched?: Mailbox[];
 }
 
 // Returns null when the server can't compute the diff (typically
 // `cannotCalculateChanges`, or a state that went back); callers should fall
-// back to a full Mailbox/get.
+// back to a full Mailbox/get. The folders that changed come in the same
+// request (`fetched`), so a sync after new mail is one round trip, not two.
 export async function getMailboxChanges(
   sinceState: string,
   accountIdOverride?: string,
 ): Promise<MailboxChangesResult | null> {
   const accountId = accountIdOverride ?? jmapClient.accountId;
-  const res = await jmapClient.request(
-    [['Mailbox/changes', { accountId, sinceState }, '0']],
-  );
-  const [name, body] = res.methodResponses[0];
+  const isShared = accountId !== jmapClient.accountId;
+  const res = await jmapClient.request([
+    ['Mailbox/changes', { accountId, sinceState }, '0'],
+    ['Mailbox/get', {
+      accountId,
+      '#ids': { resultOf: '0', name: 'Mailbox/changes', path: '/created' },
+      properties: MAILBOX_PROPERTIES,
+    }, 'c'],
+    ['Mailbox/get', {
+      accountId,
+      '#ids': { resultOf: '0', name: 'Mailbox/changes', path: '/updated' },
+      properties: MAILBOX_PROPERTIES,
+    }, 'u'],
+  ]);
+  const responses = res.methodResponses ?? [];
+  const [name, body] = responses.find((r) => r[2] === '0') ?? responses[0];
   if (name === 'error') return null;
   if (stateWentBack(accountId, sinceState, body.newState)) return null;
+  const created = methodBody(responses, 'c', 'Mailbox/get');
+  const updated = methodBody(responses, 'u', 'Mailbox/get');
+  const fetched = created && updated
+    ? [...((created.list as Mailbox[]) ?? []), ...((updated.list as Mailbox[]) ?? [])].map((m) =>
+      tagMailbox(m, accountId, jmapClient.getAccountName(accountId), isShared))
+    : undefined;
   return {
     oldState: body.oldState as string,
     newState: body.newState as string,
@@ -390,6 +417,7 @@ export async function getMailboxChanges(
     created: (body.created as string[]) ?? [],
     updated: (body.updated as string[]) ?? [],
     destroyed: (body.destroyed as string[]) ?? [],
+    ...(fetched ? { fetched } : {}),
   };
 }
 
@@ -489,6 +517,35 @@ export async function emptyMailbox(mailboxId: string, accountIdOverride?: string
     if (found.length < batchSize) break;
   }
   return totalDestroyed;
+}
+
+/**
+ * Move every message in a user-created folder to Trash in batches of at most
+ * `maxObjectsInSet`. Never gates on `Email/query.total` (#711). Returns the
+ * number moved.
+ */
+export async function moveMailboxEmailsToTrash(
+  mailboxId: string,
+  trashMailboxId: string,
+  accountIdOverride?: string,
+): Promise<number> {
+  const accountId = accountIdOverride ?? jmapClient.accountId;
+  const batchSize = Math.min(500, maxInSet());
+  let totalMoved = 0;
+  for (;;) {
+    const queryRes = await jmapClient.request([
+      ['Email/query', { accountId, filter: { inMailbox: mailboxId }, limit: batchSize }, '0'],
+    ]);
+    const found: string[] = (requireMethodResult(queryRes, '0', 'Email/query').ids as string[]) ?? [];
+    if (found.length === 0) break;
+    const update = Object.fromEntries(found.map((id) => [id, { mailboxIds: { [trashMailboxId]: true } }]));
+    const setRes = await jmapClient.request([['Email/set', { accountId, update }, '0']]);
+    const set = requireMethodResult(setRes, '0', 'Email/set');
+    const moved = Object.keys((set.updated as Record<string, unknown> | undefined) ?? {}).length;
+    totalMoved += moved;
+    if (moved === 0 || found.length < batchSize) break;
+  }
+  return totalMoved;
 }
 
 /**
@@ -1016,11 +1073,14 @@ export async function getEmailChanges(
   };
 }
 
+// Only the parts the viewer shows. `fetchAllBodyValues` also downloaded
+// every text/* attachment (logs, CSVs, calendar files) with the body, up to
+// 512 KB each, on every open; nothing reads those values, and attachments
+// are fetched by their blob when opened.
 const FULL_BODY_ARGS = {
   properties: EMAIL_FULL_PROPERTIES,
   fetchHTMLBodyValues: true,
   fetchTextBodyValues: true,
-  fetchAllBodyValues: true,
   maxBodyValueBytes: 512000,
 };
 
@@ -1718,6 +1778,8 @@ export interface OutgoingEmail {
    * the visible From keeps the alias (webmail #246).
    */
   envelopeMailFrom?: string;
+  /** Plain-text draft marker (`X-Bulwark-Signature`: `end` or `none`). Written on drafts only. */
+  signatureAtEnd?: boolean;
 }
 
 export interface SendEmailResult {
@@ -1740,7 +1802,7 @@ export interface SendEmailResult {
 function toMessageIdList(value: string[] | string | undefined): string[] | undefined {
   if (!value) return undefined;
   const raw = Array.isArray(value) ? value : value.split(/[\s,]+/);
-  const ids = raw.map(stripMessageIdBrackets).filter(Boolean);
+  const ids = raw.map(stripMessageIdBrackets).filter(isThreadingMessageId);
   return ids.length ? ids : undefined;
 }
 
@@ -2173,6 +2235,7 @@ export async function saveDraftVersion(
 ): Promise<SavedDraftVersion> {
   const accountId = accountIdOverride ?? jmapClient.accountId;
   const emailCreate = buildEmailCreate(email);
+  Object.assign(emailCreate, draftSignatureProperty(email.signatureAtEnd));
   emailCreate.mailboxIds = { [draftsMailboxId]: true };
   emailCreate.keywords = { ...outgoingTagKeywordMap(email.keywords), $seen: true, $draft: true };
   const res = await jmapClient.request([

@@ -36,6 +36,9 @@ export interface OAuthTokens {
   // The API resource the sign-in asked for (RFC 8707). The IdP hands out a JWT access token for it, and has to be
   // asked again on every refresh, or it answers with an opaque token the mail server cannot check.
   resource?: string;
+  // Authorization-server issuer recorded at sign-in so rediscovered logout or
+  // revocation endpoints are only used when they still belong to the same issuer.
+  issuer?: string;
 }
 
 export type HandoffResult =

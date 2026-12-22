@@ -2,8 +2,10 @@ import { CAPABILITIES } from './types';
 import type { Email, JMAPSession, JMAPMethodCall, Mailbox } from './types';
 import {
   jmapClient, rewriteSessionUrl, extractOrigin, parseRetryAfter, REQUEST_TIMEOUT_MS,
+  isConcurrentRequestRefusal, concurrentRequestBackOff, CONCURRENT_REQUEST_RETRY_DELAYS_MS,
   type StoredCredentials,
 } from './jmap-client';
+import { RequestSlots } from './request-slots';
 import { keywordPointer, mailboxPointer } from './patch-pointer';
 import { secureFetch } from '../lib/client-cert';
 import { freshStoredCredentials } from '../lib/stored-token-refresh';
@@ -11,7 +13,8 @@ import { textConditions } from '../lib/search-utils';
 import {
   filterHasSnippetTerms, snippetFilterFor, type SearchSnippetResult, type SnippetBatch,
 } from '../lib/search-snippet';
-import { LIST_AUTH_RESULTS_PROPERTY } from '../lib/email-headers';
+import { LIST_AUTH_RESULTS_PROPERTY, LIST_RECEIVED_PROPERTY } from '../lib/email-headers';
+import { deletePolicyFor, destroysOnDelete, mailboxesWithout, partitionDelete } from '../lib/delete-messages';
 import { generateAccountId } from '../lib/account-utils';
 
 // Aggregated views across accounts ("All inboxes", "All Sent", All mail /
@@ -28,6 +31,7 @@ const EMAIL_LIST_PROPERTIES = [
   'receivedAt', 'from', 'to', 'cc', 'subject', 'preview', 'hasAttachment', 'sentAt',
   // The sender check, for the warning shield on a forged From (#1439).
   LIST_AUTH_RESULTS_PROPERTY,
+  LIST_RECEIVED_PROPERTY,
 ];
 
 const SESSION_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -112,30 +116,72 @@ export class UnifiedRateLimitError extends Error {
 /**
  * `fetch` with the same deadline the live client applies
  * (`jmapClient.authenticatedFetch`): an AbortController-backed timeout, 401
- * → "Session expired", 429 → rate-limit error carrying Retry-After.
+ * → "Session expired", 429 → rate-limit error carrying Retry-After. A request
+ * the server refused as one too many in parallel (maxConcurrentRequests,
+ * #172) ran nothing there and is replayed after a short back-off, as the live
+ * client does.
  */
 export async function fetchWithDeadline(
   url: string,
   init: RequestInit,
   timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<Response> {
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = setTimeout(() => controller?.abort(), timeoutMs);
-  try {
-    const response = await secureFetch(url, { ...init, signal: controller?.signal });
-    if (response.status === 401) throw new Error('Session expired');
-    if (response.status === 429) {
-      const retryAfter = response.headers?.get?.('Retry-After') ?? null;
-      throw new UnifiedRateLimitError(parseRetryAfter(retryAfter));
+  for (let attempt = 0; ; attempt++) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = setTimeout(() => controller?.abort(), timeoutMs);
+    try {
+      const response = await secureFetch(url, { ...init, signal: controller?.signal });
+      if (response.status === 401) throw new Error('Session expired');
+      if (response.status === 429) {
+        const retryAfter = response.headers?.get?.('Retry-After') ?? null;
+        throw new UnifiedRateLimitError(parseRetryAfter(retryAfter));
+      }
+      if (
+        response.status === 400 &&
+        attempt < CONCURRENT_REQUEST_RETRY_DELAYS_MS.length &&
+        isConcurrentRequestRefusal(400, await response.text().catch(() => ''))
+      ) {
+        clearTimeout(timer);
+        await concurrentRequestBackOff(attempt);
+        continue;
+      }
+      if (!response.ok) throw new Error(`JMAP request failed: ${response.status}`);
+      return response;
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s`);
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
-    if (!response.ok) throw new Error(`JMAP request failed: ${response.status}`);
-    return response;
-  } catch (err) {
-    if ((err as Error)?.name === 'AbortError') throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s`);
-    throw err;
-  } finally {
-    clearTimeout(timer);
   }
+}
+
+/**
+ * At most the session's maxConcurrentRequests at a time for an account read
+ * outside the live client, which keeps its own (RequestSlots).
+ */
+export function detachedRequestSlots(session: JMAPSession): RequestSlots {
+  const core = session.capabilities?.[CAPABILITIES.CORE] as { maxConcurrentRequests?: number } | undefined;
+  return new RequestSlots(() => core?.maxConcurrentRequests);
+}
+
+/**
+ * The session document of an account that isn't the live client's. Asks
+ * /jmap/session first, as the live client does: Stalwart's /.well-known/jmap
+ * redirects there, and iOS drops the Authorization header on that redirect,
+ * so the answer was an empty session ("No mail account in session", #39).
+ * Servers without /jmap/session get the well-known path.
+ */
+export async function fetchDetachedSession(baseUrl: string, authHeader: string): Promise<JMAPSession> {
+  const init: RequestInit = { headers: { Authorization: authHeader, Accept: 'application/json' } };
+  let response: Response;
+  try {
+    response = await fetchWithDeadline(`${baseUrl}/jmap/session`, init);
+  } catch (err) {
+    if (!(err instanceof Error && err.message === 'JMAP request failed: 404')) throw err;
+    response = await fetchWithDeadline(`${baseUrl}/.well-known/jmap`, init);
+  }
+  return (await response.json()) as JMAPSession;
 }
 
 type MethodResponses = Array<[string, Record<string, any>, string]>;
@@ -241,17 +287,14 @@ async function entryFor(accountId: string): Promise<AccountEntry> {
   const baseUrl = creds.serverUrl.replace(/\/+$/, '');
   const authHeader = authHeaderFor(creds);
 
-  // Session discovery.
-  const sessionRes = await fetchWithDeadline(`${baseUrl}/.well-known/jmap`, {
-    headers: { Authorization: authHeader, Accept: 'application/json' },
-  });
-  const session = (await sessionRes.json()) as JMAPSession;
+  const session = await fetchDetachedSession(baseUrl, authHeader);
   // Point the advertised apiUrl at the origin we actually connected to
   // (servers often self-report unreachable container-internal hosts) and
   // resolve relative URLs — same as the live client does.
   const apiUrl = rewriteSessionUrl(session.apiUrl, extractOrigin(baseUrl)) ?? session.apiUrl;
   const primaryJmapId = resolveJmapAccountId(session);
   if (!primaryJmapId) throw new Error('No mail account in session');
+  const slots = detachedRequestSlots(session);
 
   const entry: AccountEntry = {
     accountId,
@@ -259,7 +302,7 @@ async function entryFor(accountId: string): Promise<AccountEntry> {
     transport: {
       post: async (calls) => {
         try {
-          return await jmapPost(apiUrl, authHeader, calls);
+          return await slots.run(() => jmapPost(apiUrl, authHeader, calls));
         } catch (err) {
           // A dead session must not be reused for the next refresh.
           if (err instanceof Error && err.message === 'Session expired') entries.delete(accountId);
@@ -276,20 +319,54 @@ async function entryFor(accountId: string): Promise<AccountEntry> {
   return entry;
 }
 
-async function mailboxesFor(entry: AccountEntry, jmapAccountId: string, force = false): Promise<Mailbox[]> {
+// Folder reads under way, so a list load and a background re-read of the
+// same account share one request.
+const mailboxReads = new WeakMap<AccountEntry, Map<string, Promise<Mailbox[]>>>();
+
+function readMailboxes(entry: AccountEntry, jmapAccountId: string): Promise<Mailbox[]> {
+  let reads = mailboxReads.get(entry);
+  if (!reads) mailboxReads.set(entry, (reads = new Map()));
+  const running = reads.get(jmapAccountId);
+  if (running) return running;
+  const read = (async () => {
+    const res = await entry.transport.post([
+      ['Mailbox/get', {
+        accountId: jmapAccountId,
+        properties: ['id', 'role', 'name', 'parentId', 'unreadEmails', 'totalEmails', 'myRights'],
+      }, '0'],
+    ]);
+    const [name, body] = res[0] ?? [];
+    if (name !== 'Mailbox/get') throw new Error(body?.description || 'Mailbox/get failed');
+    const list = ((body.list as Mailbox[]) ?? []).map((m) => ({ ...m, accountId: jmapAccountId }));
+    entry.mailboxes.set(jmapAccountId, { list, at: Date.now() });
+    return list;
+  })().finally(() => reads!.delete(jmapAccountId));
+  reads.set(jmapAccountId, read);
+  return read;
+}
+
+/**
+ * The folders of one JMAP account, from the cache while it is fresh. With
+ * `stale`, an expired list is used as it is and read again in the
+ * background: a list load only needs the folder ids, which rarely change,
+ * and waiting for the folders first put a second round trip before every
+ * load after a minute.
+ */
+async function mailboxesFor(
+  entry: AccountEntry,
+  jmapAccountId: string,
+  force = false,
+  stale = false,
+): Promise<Mailbox[]> {
   const cached = entry.mailboxes.get(jmapAccountId);
-  if (cached && !force && Date.now() - cached.at < MAILBOX_CACHE_TTL_MS) return cached.list;
-  const res = await entry.transport.post([
-    ['Mailbox/get', {
-      accountId: jmapAccountId,
-      properties: ['id', 'role', 'name', 'parentId', 'unreadEmails', 'totalEmails', 'myRights'],
-    }, '0'],
-  ]);
-  const [name, body] = res[0] ?? [];
-  if (name !== 'Mailbox/get') throw new Error(body?.description || 'Mailbox/get failed');
-  const list = ((body.list as Mailbox[]) ?? []).map((m) => ({ ...m, accountId: jmapAccountId }));
-  entry.mailboxes.set(jmapAccountId, { list, at: Date.now() });
-  return list;
+  if (cached && !force) {
+    if (Date.now() - cached.at < MAILBOX_CACHE_TTL_MS) return cached.list;
+    if (stale) {
+      void readMailboxes(entry, jmapAccountId).catch(() => undefined);
+      return cached.list;
+    }
+  }
+  return readMailboxes(entry, jmapAccountId);
 }
 
 /** Cached mailbox lists per JMAP account of one registry account (for counts). */
@@ -379,7 +456,7 @@ async function fetchTarget(
   position: number,
   limit: number,
 ): Promise<{ emails: UnifiedEmail[]; hasMore: boolean; snippets?: Promise<SearchSnippetResult[] | undefined> }> {
-  const mailboxes = await mailboxesFor(entry, target.jmapId);
+  const mailboxes = await mailboxesFor(entry, target.jmapId, false, true);
   const filter = buildFilter(mailboxes, opts);
   if (!filter) return { emails: [], hasMore: false };
 
@@ -555,24 +632,25 @@ export type UnifiedMoveTarget = 'archive' | 'trash' | 'junk' | 'inbox';
 export async function moveUnifiedEmails(
   emails: UnifiedEmail[],
   target: UnifiedMoveTarget,
-  opts: { markRead?: boolean } = {},
+  opts: { markRead?: boolean; from?: UnifiedRole } = {},
 ): Promise<void> {
   for (const g of groupByOwner(emails).values()) {
     const entry = await entryFor(g.accountId);
     const mailboxes = await mailboxesFor(entry, g.jmapAccountId);
     const dest = findByRole(mailboxes, target);
     if (!dest) throw new Error(`No ${target} folder in this account`);
+    const source = opts.from ? findByRole(mailboxes, opts.from) : undefined;
     const update: Record<string, Record<string, unknown>> = {};
     for (const e of g.emails) {
       const patch: Record<string, unknown> = {};
       for (const id of Object.keys(e.mailboxIds ?? {})) {
-        if (id !== dest.id) patch[mailboxPointer(id)] = null;
+        if (id !== dest.id && (!opts.from || id === source?.id)) patch[mailboxPointer(id)] = null;
       }
       patch[mailboxPointer(dest.id)] = true;
-      if (target === 'junk') {
+      if (target === 'junk' && !opts.from) {
         patch[keywordPointer('$junk')] = true;
         patch[keywordPointer('$notjunk')] = null;
-      } else if (target === 'inbox') {
+      } else if (target === 'inbox' && !opts.from) {
         patch[keywordPointer('$junk')] = null;
         patch[keywordPointer('$notjunk')] = true;
       }
@@ -584,34 +662,59 @@ export async function moveUnifiedEmails(
 }
 
 /**
- * Delete like the folder list does: move to the owner's Trash, or destroy
- * outright when the message already sits in Trash or `permanent` is set.
+ * Delete like the folder list does: partition each message by its own mailbox
+ * membership (destroy if only in Trash/destroying Junk, leave viewed
+ * Trash/Junk if also filed elsewhere, otherwise move to the owner's Trash).
  */
 export async function deleteUnifiedEmails(
   emails: UnifiedEmail[],
-  opts: { permanent?: boolean; markRead?: boolean } = {},
-): Promise<{ destroyed: number; trashed: number }> {
+  opts: {
+    permanent?: boolean;
+    markRead?: boolean;
+    permanentlyDeleteJunk?: boolean;
+    viewedRole?: string | null;
+  } = {},
+): Promise<{ destroyed: number; trashed: number; left: number }> {
   let destroyed = 0;
   let trashed = 0;
+  let left = 0;
   for (const g of groupByOwner(emails).values()) {
     const entry = await entryFor(g.accountId);
     const mailboxes = await mailboxesFor(entry, g.jmapAccountId);
     const trash = findByRole(mailboxes, 'trash');
-    const toDestroy = g.emails.filter((e) => opts.permanent || !trash || !!(trash && e.mailboxIds?.[trash.id]));
-    const toTrash = g.emails.filter((e) => !toDestroy.includes(e));
-    if (toDestroy.length > 0 && !trash && !opts.permanent) {
+    const policy = deletePolicyFor(mailboxes, {
+      viewedRole: opts.viewedRole ?? null,
+      deleteAction: opts.permanent ? 'permanent' : 'trash',
+      permanentlyDeleteJunk: !!opts.permanentlyDeleteJunk,
+    });
+    const plan = partitionDelete(g.emails, policy);
+    const toDestroy = [...plan.forever];
+    const toTrash = [...plan.trash];
+    if (!trash && !opts.permanent && toTrash.length > 0) {
       throw new Error('No Trash folder in this account');
     }
     if (toDestroy.length > 0) {
       await emailSet(g.accountId, g.jmapAccountId, {}, toDestroy.map((e) => e.id));
       destroyed += toDestroy.length;
     }
+    if (plan.leave.length > 0) {
+      const update: Record<string, Record<string, unknown>> = {};
+      for (const { email, leaveMailboxId } of plan.leave) {
+        const next: Record<string, true> = {};
+        for (const [id, present] of Object.entries(mailboxesWithout(email.mailboxIds, leaveMailboxId))) {
+          if (present) next[id] = true;
+        }
+        update[email.id] = { mailboxIds: next };
+      }
+      await emailSet(g.accountId, g.jmapAccountId, update);
+      left += plan.leave.length;
+    }
     if (toTrash.length > 0 && trash) {
       await moveUnifiedEmails(toTrash, 'trash', { markRead: opts.markRead });
       trashed += toTrash.length;
     }
   }
-  return { destroyed, trashed };
+  return { destroyed, trashed, left };
 }
 
 /**
@@ -685,4 +788,24 @@ export function isInUnifiedTrash(email: UnifiedEmail): boolean {
   const list = entry?.mailboxes.get(email.jmapAccountId)?.list ?? [];
   const trash = findByRole(list, 'trash');
   return !!trash && !!email.mailboxIds?.[trash.id];
+}
+
+/** Exact number of unified rows that deleting would permanently destroy. */
+export function unifiedPermanentDeleteCount(
+  emails: readonly UnifiedEmail[],
+  opts: { permanent?: boolean; permanentlyDeleteJunk?: boolean; viewedRole?: string | null },
+): number {
+  if (opts.permanent) return emails.length;
+  let count = 0;
+  for (const email of emails) {
+    const entry = entries.get(email.sourceAccountId);
+    const list = entry?.mailboxes.get(email.jmapAccountId)?.list ?? [];
+    const policy = deletePolicyFor(list, {
+      viewedRole: opts.viewedRole ?? null,
+      deleteAction: 'trash',
+      permanentlyDeleteJunk: !!opts.permanentlyDeleteJunk,
+    });
+    if (destroysOnDelete(email, policy)) count += 1;
+  }
+  return count;
 }

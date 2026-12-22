@@ -25,7 +25,10 @@ import { ArchiveSummary, PreviewPartList, type PreviewPart } from './PreviewPart
 import { SafeAreaModal } from '../SafeAreaModal';
 import { MODAL_ORIENTATIONS } from '../../lib/modal-orientations';
 import { previewTitle } from '../../lib/preview-title';
+import { attachmentViewerNavigation, WEBVIEW_ORIGIN_WHITELIST, type WebViewNavigationRequest } from '../../lib/webview-navigation';
+import { openExternalUrl } from '../../lib/open-url';
 import { Watermark } from '../Watermark';
+import { ToastHost } from '../ToastHost';
 
 export interface PreviewItem {
   kind: PreviewKind;
@@ -66,6 +69,16 @@ interface Props {
   linksOff?: boolean;
 }
 
+/**
+ * A viewer loads only its own file; a tapped web link in it (a PDF's) opens
+ * in the browser, anything else is refused.
+ */
+function allowViewerNavigation(req: WebViewNavigationRequest, fileUri: string): boolean {
+  const nav = attachmentViewerNavigation(req, fileUri, Platform.OS);
+  if (nav.kind === 'open') void openExternalUrl(nav.url);
+  return nav.kind === 'load';
+}
+
 interface ViewerWebViewProps {
   uri: string;
   background: string;
@@ -89,7 +102,7 @@ function ViewerWebView({ uri, background, onFailed, onMessage, webRef }: ViewerW
     <WebView
       ref={webRef}
       source={{ uri }}
-      originWhitelist={['file://*']}
+      originWhitelist={WEBVIEW_ORIGIN_WHITELIST}
       allowFileAccess
       allowingReadAccessToURL={folder}
       javaScriptEnabled
@@ -108,7 +121,7 @@ function ViewerWebView({ uri, background, onFailed, onMessage, webRef }: ViewerW
       setDisplayZoomControls={false}
       overScrollMode="never"
       bounces={false}
-      onShouldStartLoadWithRequest={(req) => req.url === uri}
+      onShouldStartLoadWithRequest={(req) => allowViewerNavigation(req, uri)}
       onMessage={handleMessage}
       onError={onFailed}
       style={[viewerStyles.fill, { backgroundColor: background }]}
@@ -338,13 +351,13 @@ export function AttachmentPreviewModal({
           return (
             <WebView
               source={{ uri: item.fileUri }}
-              originWhitelist={['file://*']}
+              originWhitelist={WEBVIEW_ORIGIN_WHITELIST}
               allowFileAccess
               allowingReadAccessToURL={item.fileUri}
               style={styles.flex}
               javaScriptEnabled={false}
               setSupportMultipleWindows={false}
-              onShouldStartLoadWithRequest={(req) => req.url === item.fileUri}
+              onShouldStartLoadWithRequest={(req) => allowViewerNavigation(req, item.fileUri ?? '')}
             />
           );
         }
@@ -446,6 +459,7 @@ export function AttachmentPreviewModal({
   return (
     <SafeAreaModal supportedOrientations={MODAL_ORIENTATIONS} visible={!!item || loading} animationType="slide" onRequestClose={onClose}>
       {content}
+      <ToastHost />
     </SafeAreaModal>
   );
 }

@@ -87,3 +87,31 @@ describe('refresh token for the server-named client', () => {
     expect((await run({ ...metadata, scopes_supported: ['openid', 'email', 'profile'] })).get('prompt')).toBeNull();
   });
 });
+
+// Upstream 0.1.99 binds the callback to the issuer the sign-in was sent to (RFC 9207). The IdP the server names
+// (Logto) sends `iss` back; the Libre sign-in has to keep working with it, and still refuse another issuer.
+describe('the callback issuer at the IdP the server names (upstream 0.1.99)', () => {
+  const signIn = async (callbackIss: string | null, m: OAuthMetadata = metadata) => {
+    openAuthSessionAsync.mockImplementation(async (url: string) => {
+      const state = new URL(url).searchParams.get('state');
+      const iss = callbackIss === null ? '' : `&iss=${encodeURIComponent(callbackIss)}`;
+      return { type: 'success', url: `bulwarkmobile://auth/callback?code=abc&state=${state}${iss}` };
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ access_token: 'jwt', refresh_token: 'r1', expires_in: 86400 }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+    return loginWithPkce('https://x.example', m);
+  };
+
+  it('accepts the IdP\'s own issuer (a trailing slash does not matter) and records it with the resource', async () => {
+    const tokens = await signIn('https://idp.example/oidc/', { ...metadata, authorization_response_iss_parameter_supported: true });
+    expect(tokens).toMatchObject({ issuer: 'https://idp.example/oidc', resource: 'https://x.example/jmap', clientId: 'native-client-1' });
+  });
+
+  it('refuses a callback from another issuer', async () => {
+    await expect(signIn('https://evil.example/oidc')).rejects.toThrow(/issuer mismatch/);
+  });
+
+  it('wants an issuer only when the IdP advertises one, so an IdP that sends none still signs in', async () => {
+    await expect(signIn(null)).resolves.toMatchObject({ accessToken: 'jwt' });
+    await expect(signIn(null, { ...metadata, authorization_response_iss_parameter_supported: true })).rejects.toThrow(/issuer mismatch/);
+  });
+});

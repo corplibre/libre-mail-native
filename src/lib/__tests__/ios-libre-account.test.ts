@@ -41,7 +41,7 @@ describe('signing in again with the device account', () => {
     __setDeviceRouteStateForTests('OPEN');
     try {
     expect(reauthStart({ accountId: 'a', serverUrl: 'https://m.example', username: 'u', method: 'device' }))
-      .toEqual({ step: 'choose', email: '', serverUrl: '', tokenMode: false });
+      .toEqual({ step: 'choose', email: '', serverUrl: '', webmailUrl: '', tokenMode: false });
     } finally { __setDeviceRouteStateForTests('OPEN'); }
   });
 
@@ -53,14 +53,14 @@ describe('signing in again with the device account', () => {
     __setDeviceRouteStateForTests('CLOSED');
     try {
       expect(reauthStart({ accountId: 'a', serverUrl: 'https://m.example', username: 'u@x', method: 'device' }))
-        .toEqual({ step: 'password', email: 'u@x', serverUrl: 'https://m.example', tokenMode: false });
+        .toEqual({ step: 'password', email: 'u@x', serverUrl: 'https://m.example', webmailUrl: '', tokenMode: false });
     } finally { __setSsoOnlyForTests(true); __setDeviceRouteStateForTests('OPEN'); }
   });
 
   it('SSO only: every account, the device account too, starts at the one entry', async () => {
     const { reauthStart } = await import('../../screens/login/reauth-start');
     expect(reauthStart({ accountId: 'a', serverUrl: 'https://m.example', username: 'u@x', method: 'device' }))
-      .toEqual({ step: 'choose', email: '', serverUrl: '', tokenMode: false });
+      .toEqual({ step: 'choose', email: '', serverUrl: '', webmailUrl: '', tokenMode: false });
   });
 });
 

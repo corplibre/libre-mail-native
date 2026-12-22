@@ -42,6 +42,27 @@ export interface OAuthMetadata {
   rex_native_client_id?: string;
   rex_native_redirect_uri?: string;
   rex_native_resource?: string;
+  authorization_response_iss_parameter_supported?: boolean;
+}
+
+function withoutTrailingSlashes(url: string): string {
+  return url.replace(/\/+$/, '');
+}
+
+/**
+ * RFC 9207: whether a callback's `iss` matches the issuer the sign-in was sent
+ * to. Another issuer is refused, and a missing one is refused when `required`
+ * (the provider advertised `authorization_response_iss_parameter_supported`).
+ */
+export function callbackIssuerAccepted(iss: unknown, expected: unknown, required: boolean): boolean {
+  if (iss === undefined || iss === null || iss === '') return !required;
+  if (typeof iss !== 'string') return false;
+  if (typeof expected !== 'string' || !expected) return false;
+  return withoutTrailingSlashes(iss) === withoutTrailingSlashes(expected);
+}
+
+function sameIssuer(a: string | undefined, b: string | undefined): boolean {
+  return !!a && !!b && withoutTrailingSlashes(a) === withoutTrailingSlashes(b);
 }
 
 const DISCOVERY_TIMEOUT_MS = 8_000;
@@ -211,6 +232,26 @@ function registrationEndpoint(metadata: OAuthMetadata): string | undefined {
   return issuer ? `${issuer}/auth/register` : undefined;
 }
 
+/** The `error` code of an OAuth error answer (RFC 6749 section 5.2), or null. */
+export function oauthErrorCode(body: string): string | null {
+  try {
+    const code = (JSON.parse(body) as { error?: unknown }).error;
+    return typeof code === 'string' && /^[\w.-]{1,64}$/.test(code) ? code : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a catch-all logs of an error: its message, except a JSON parser's,
+ * which quotes the text it read (a token answer, or a request body that
+ * carries a code).
+ */
+export function loggableError(error: unknown): string {
+  if (error instanceof SyntaxError) return 'Not valid JSON';
+  return error instanceof Error ? error.message : 'Unknown error';
+}
+
 /**
  * Run the authorization-code + PKCE flow in the system browser. Throws
  * `HandoffCancelledError` when the user closes the browser. With `addAccount`
@@ -265,8 +306,20 @@ export async function loginWithPkce(
   if (result.type !== 'success' || !result.url) throw new HandoffError(`Sign-in failed: ${result.type}`);
 
   const cb = parseCallbackParams(result.url);
+  for (const param of ['code', 'state', 'iss'] as const) {
+    if (cb.getAll(param).length > 1) throw new HandoffError(`Duplicate ${param} parameter in sign-in response`);
+  }
   // Only a callback with this sign-in's state counts, an error too.
   if (cb.get('state') !== state) throw new HandoffError('State mismatch');
+  if (
+    !callbackIssuerAccepted(
+      cb.get('iss'),
+      metadata.issuer,
+      metadata.authorization_response_iss_parameter_supported === true,
+    )
+  ) {
+    throw new HandoffError('Sign-in response issuer mismatch');
+  }
   const err = cb.get('error');
   if (err) {
     // A remembered client the server no longer takes: the next try asks again.
@@ -301,15 +354,21 @@ export async function loginWithPkce(
     throw new HandoffError(`Could not reach the token endpoint: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (!response.ok) {
-    const detail = (await response.text().catch(() => '')).slice(0, 200);
-    throw new HandoffError(`Token exchange failed: ${response.status}${detail ? ` ${detail}` : ''}`);
+    const raw = await response.text().catch(() => '');
+    const code = oauthErrorCode(raw);
+    throw new HandoffError(`Token exchange failed: ${response.status}${code ? ` (${code})` : ''}`);
   }
-  const data = (await response.json()) as {
+  let data: {
     access_token?: string;
     refresh_token?: string;
     expires_in?: number;
     id_token?: string;
   };
+  try {
+    data = (await response.json()) as typeof data;
+  } catch (e) {
+    throw new HandoffError(`Token response parse failed: ${loggableError(e)}`);
+  }
   if (!data.access_token) throw new HandoffError('Token response missing access_token');
   return {
     accessToken: data.access_token,
@@ -319,6 +378,7 @@ export async function loginWithPkce(
     clientId,
     source: 'native',
     ...(resource ? { resource } : {}),
+    ...(typeof metadata.issuer === 'string' && metadata.issuer ? { issuer: metadata.issuer } : {}),
     // Kept for ending the provider's session at sign-out (endProviderSession).
     ...(typeof data.id_token === 'string' && data.id_token ? { idToken: data.id_token } : {}),
   };
@@ -373,6 +433,7 @@ export function endProviderSession(serverUrl: string, tokens: OAuthTokens): Prom
   const run = async () => {
     try {
       const metadata = await discoverOAuthMetadata(serverUrl);
+      if (metadata && tokens.issuer && !sameIssuer(metadata.issuer, tokens.issuer)) return;
       const target = metadata ? buildEndSessionUrl(serverUrl, metadata, tokens) : null;
       if (!target) return;
       await WebBrowser.openAuthSessionAsync(target.url, target.returnUrl);
@@ -392,6 +453,7 @@ export async function revokeRefreshToken(serverUrl: string, tokens: OAuthTokens)
   if (!tokens.refreshToken) return;
   try {
     const metadata = await discoverOAuthMetadata(serverUrl);
+    if (metadata && tokens.issuer && !sameIssuer(metadata.issuer, tokens.issuer)) return;
     const endpoint = metadata?.revocation_endpoint;
     if (!endpoint || !/^https?:\/\//i.test(endpoint)) return;
     const body = new URLSearchParams({
