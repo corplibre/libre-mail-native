@@ -30,15 +30,17 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { generateUUID } from '../lib/uuid';
 import { generateAccountId } from '../lib/account-utils';
 import { isTransientNetworkError, isAuthError } from '../lib/network-error';
+import { isJMAPSetError } from '../api/jmap-result';
 import { useNetworkStore } from './network-store';
 import { jmapClient } from '../api/jmap-client';
 import {
   patchKeywordsForEmails, setEmailMailboxes, destroyEmails, archiveEmails, unprefixMailboxId,
 } from '../api/email';
 import type { KeywordPatch } from '../lib/keyword-patch';
-import type { ArchiveMode } from './settings-store';
+import { useSettingsStore, type ArchiveMode } from './settings-store';
+import { replyKeywordPatch } from '../lib/reply-mark-read';
 import {
-  afterFailure, canCancel, classifySendFailure, newQueuedSend, restoreAfterRestart, startAttempt,
+  afterFailure, canCancel, checkRegisteredOutboxPolicy, classifySendFailure, newQueuedSend, restoreAfterRestart, startAttempt,
   type QueuedSend, type QueuedSendPayload,
 } from '../lib/send-queue';
 
@@ -481,7 +483,13 @@ export const useOutboxStore = create<OutboxState>((set, get) => ({
         if (!entry) continue;                                // removed/coalesced
 
         try {
-          await runOp(entry.op);
+          try {
+            await runOp(entry.op);
+          } catch (err) {
+            // The message was deleted elsewhere while the op waited: there
+            // is nothing left to apply it to, so it is done, not failed.
+            if (!(isJMAPSetError(err) && err.type === 'notFound')) throw err;
+          }
           // An edit queued meanwhile was merged into this entry (an Undo of
           // the star being sent): dropping the entry would lose it.
           if (!removeEntry(accountId, entry.id, entry.op)) changedInFlight = true;
@@ -612,7 +620,11 @@ export const useOutboxStore = create<OutboxState>((set, get) => ({
         }
         if (released) {
           if (p.original) {
-            patchKeywordsForEmails([p.original.emailId], { [p.original.keyword]: true }, p.original.accountId).catch(() => undefined);
+            patchKeywordsForEmails(
+              [p.original.emailId],
+              replyKeywordPatch(p.original.keyword, useSettingsStore.getState().markReadOnReply !== false),
+              p.original.accountId,
+            ).catch(() => undefined);
           }
           void notifyAlreadySent(send);
           return true;
@@ -736,6 +748,14 @@ async function flushSends(accountId: string): Promise<'done' | 'transient'> {
     const current = store.sends.find((s) => s.id === snapshot.id);
     if (!current || current.status !== 'queued') continue;     // cancelled or retried meanwhile
 
+    const blockedReason = checkRegisteredOutboxPolicy(current);
+    if (blockedReason) {
+      const next = afterFailure(current, 'refused', blockedReason);
+      updateSend(accountId, next);
+      void notifyQueuedSendFailed(next, blockedReason);
+      continue;
+    }
+
     // Marked before the request leaves: from here on it may reach the server.
     const started = startAttempt(current);
     updateSend(accountId, started);
@@ -770,7 +790,11 @@ type QueuedSendOutcomeLike = { kind: 'sent'; result: { refusedRecipients?: Array
 async function afterQueuedSend(send: QueuedSend, outcome: QueuedSendOutcomeLike): Promise<void> {
   const original = send.payload.original;
   if (original) {
-    patchKeywordsForEmails([original.emailId], { [original.keyword]: true }, original.accountId).catch(() => undefined);
+    patchKeywordsForEmails(
+      [original.emailId],
+      replyKeywordPatch(original.keyword, useSettingsStore.getState().markReadOnReply !== false),
+      original.accountId,
+    ).catch(() => undefined);
   }
   try {
     const [{ toast }, { useLocaleStore }, { partlyRefusedWarning }] = await Promise.all([

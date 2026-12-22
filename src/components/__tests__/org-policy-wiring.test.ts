@@ -16,9 +16,11 @@ describe('organisation policy in the UI', () => {
 
   it('hides the Calendar, Contacts and Files tabs a policy turns off', () => {
     const app = read('App.tsx');
+    expect(app).toContain('policy: { calendar: calendarAllowed, contacts: contactsAllowed, files: filesAllowed },');
     for (const [gate, name] of [['calendarEnabled', 'calendar'], ['contactsEnabled', 'contacts'], ['filesEnabled', 'files']]) {
       expect(app).toContain(`const ${name}Allowed = usePolicyFeature('${gate}');`);
-      expect(app).toContain(`...(${name}Allowed ? null : hiddenTab),`);
+      // A tab is also hidden when the server lacks the capability (Mailflare has no JMAP calendars/contacts/files yet).
+      expect(app).toContain(`...(visibleTabs.${name} && has${name[0].toUpperCase()}${name.slice(1)} ? null : hiddenTab),`);
     }
   });
 
@@ -40,5 +42,12 @@ describe('organisation policy in the UI', () => {
     const about = read('src/components/settings/AboutSettings.tsx');
     expect(about).toContain('const operatorLinks = usePolicyStore((s) => s.links);');
     expect(about).toContain('{helpLinks(operatorLinks).map((link) => (');
+  });
+
+  it('gates new tags, sub-addressing, and the notification prompt by policy', () => {
+    expect(read('src/components/NewTagRow.tsx')).toContain("usePolicyFeature('customKeywordsEnabled')");
+    expect(read('src/components/settings/ComposingSettings.tsx')).toContain("usePolicyFeature('subAddressingEnabled')");
+    expect(read('src/screens/ComposeScreen.tsx')).toContain("usePolicyFeature('subAddressingEnabled')");
+    expect(read('src/components/PushOnboardingPrompt.tsx')).toContain('isNotificationPromptSuppressed(effectivePolicy)');
   });
 });

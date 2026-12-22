@@ -16,6 +16,7 @@ import {
   type OAuthTokens,
   type OAuthTokenSource,
 } from '../lib/oauth';
+import { withNativeRefreshLock } from '../lib/oauth-refresh-lock';
 import { FirstTouchGate } from './first-touch-gate';
 import { RequestSlots } from './request-slots';
 import { downloadNameSegment } from './download-name';
@@ -36,10 +37,10 @@ export const BLOB_TIMEOUT_MS = 300_000;
 
 // Base back-off per attempt when the server refuses a request for being one
 // too many in parallel (maxConcurrentRequests, #780).
-const CONCURRENT_REQUEST_RETRY_DELAYS_MS = [200, 400, 800];
+export const CONCURRENT_REQUEST_RETRY_DELAYS_MS = [200, 400, 800];
 
 /** The wait before replay `attempt` of a refused request: its base plus up to as much jitter. */
-function concurrentRequestBackOff(attempt: number): Promise<void> {
+export function concurrentRequestBackOff(attempt: number): Promise<void> {
   const base = CONCURRENT_REQUEST_RETRY_DELAYS_MS[attempt];
   return new Promise((r) => setTimeout(r, base + Math.random() * base));
 }
@@ -201,7 +202,14 @@ export class JMAPClient {
   // API requests and session fetches in flight, kept within the server's
   // maxConcurrentRequests (#172). A refusal that still comes - another
   // process of the app, a request of the webmail - is replayed.
-  private requestSlots = new RequestSlots(() => this.coreCapability?.maxConcurrentRequests);
+  // The limit outlives the session: requests still waiting when it is
+  // dropped (a session check or reload under way) would otherwise all go out
+  // at once and get refused.
+  private requestSlots = new RequestSlots(() => {
+    if (this.session) this.concurrencyLimit = this.coreCapability?.maxConcurrentRequests;
+    return this.concurrencyLimit;
+  });
+  private concurrencyLimit: number | undefined;
   private rateLimitedUntil = 0;
   private authFailureListeners = new Set<(err: AuthenticationError) => void>();
   private rateLimitListeners = new Set<(retryAfterMs: number) => void>();
@@ -592,7 +600,13 @@ export class JMAPClient {
     // Another account may have been opened meanwhile.
     if (this.credentials !== current) return false;
     if (!stored?.accessToken || stored.accessToken === current.accessToken) return false;
-    if ((stored.expiresAt ?? 0) <= (current.expiresAt ?? 0)) return false;
+    const isNewer =
+      (stored.expiresAt ?? 0) > (current.expiresAt ?? 0)
+      || (
+        stored.refreshToken !== current.refreshToken
+        && (stored.expiresAt ?? 0) > Date.now() + TOKEN_REFRESH_LEEWAY_MS
+      );
+    if (!isNewer) return false;
     this.credentials = {
       ...current,
       accessToken: stored.accessToken,
@@ -656,29 +670,32 @@ export class JMAPClient {
       try { await this.renewFromDeviceAccount(false); } catch { /* the reactive path handles a 401 */ }
       return;
     }
-    let current = this.currentOAuthTokens();
-    if (!current) return;
-    const { expiresAt } = current.tokens;
+    const initial = this.currentOAuthTokens();
+    if (!initial) return;
+    const { expiresAt } = initial.tokens;
     if (expiresAt == null) return;
     if (expiresAt - Date.now() > TOKEN_REFRESH_LEEWAY_MS) return;
-    // Another process may have refreshed already (the iOS notification
-    // extension, the Android push handler); use its tokens rather than spend
-    // a refresh token the server has replaced.
-    await this.adoptStoredTokens();
-    // Read again whatever that returned: another caller may have taken the
-    // stored tokens while this one waited, and the copy read above is then
-    // spent. Stalwart revokes the whole sign-in when a refresh token two
-    // rotations old comes back.
-    current = this.currentOAuthTokens();
-    if (!current || current.tokens.expiresAt == null) return;
-    if (current.tokens.expiresAt - Date.now() > TOKEN_REFRESH_LEEWAY_MS) return;
-    try {
-      const next = await refreshOAuthAccessToken(current.tokens);
-      await this.persistRefreshedTokens(current.credentials, next);
-    } catch {
-      // Surface as AuthenticationError on the next 401; refresh may be
-      // temporarily failing (network) and the reactive retry path catches it.
-    }
+    const lockKey = credentialsKey(generateAccountId(initial.credentials.username, initial.credentials.serverUrl));
+    await withNativeRefreshLock(lockKey, async () => {
+      // Another process may have refreshed already (the iOS notification
+      // extension, the Android push handler); use its tokens rather than spend
+      // a refresh token the server has replaced.
+      await this.adoptStoredTokens();
+      // Read again whatever that returned: another caller may have taken the
+      // stored tokens while this one waited, and the copy read above is then
+      // spent. Stalwart revokes the whole sign-in when a refresh token two
+      // rotations old comes back.
+      const current = this.currentOAuthTokens();
+      if (!current || current.tokens.expiresAt == null) return;
+      if (current.tokens.expiresAt - Date.now() > TOKEN_REFRESH_LEEWAY_MS) return;
+      try {
+        const next = await refreshOAuthAccessToken(current.tokens);
+        await this.persistRefreshedTokens(current.credentials, next);
+      } catch {
+        // Surface as AuthenticationError on the next 401; refresh may be
+        // temporarily failing (network) and the reactive retry path catches it.
+      }
+    });
   }
 
   // Reactive refresh after a 401. Returns true if a fresh token was obtained
@@ -700,27 +717,30 @@ export class JMAPClient {
     }
     const refused = this.currentOAuthTokens();
     if (!refused) return false;
-    // A newer token in storage (refreshed by the iOS notification extension)
-    // is worth a retry before refreshing again.
-    if (await this.adoptStoredTokens()) return true;
-    const current = this.currentOAuthTokens();
-    if (!current) return false;
-    // Another caller took newer tokens while this one waited: retry with them.
-    if (current.tokens.accessToken !== refused.tokens.accessToken) return true;
-    try {
-      const next = await refreshOAuthAccessToken(current.tokens);
-      await this.persistRefreshedTokens(current.credentials, next);
-      return true;
-    } catch (err) {
-      if (err instanceof TransientRefreshError) {
-        throw new RefreshUnavailableError(err.message);
+    const lockKey = credentialsKey(generateAccountId(refused.credentials.username, refused.credentials.serverUrl));
+    return withNativeRefreshLock(lockKey, async () => {
+      // A newer token in storage (refreshed by the iOS notification extension
+      // or Android native push) is worth a retry before refreshing again.
+      if (await this.adoptStoredTokens()) return true;
+      const current = this.currentOAuthTokens();
+      if (!current) return false;
+      // Another caller took newer tokens while this one waited: retry with them.
+      if (current.tokens.accessToken !== refused.tokens.accessToken) return true;
+      try {
+        const next = await refreshOAuthAccessToken(current.tokens);
+        await this.persistRefreshedTokens(current.credentials, next);
+        return true;
+      } catch (err) {
+        if (err instanceof TransientRefreshError) {
+          throw new RefreshUnavailableError(err.message);
+        }
+        // Refused: another process may have just spent this refresh token on
+        // a server that rotates them. Its tokens are about to be stored; take
+        // them rather than end the session.
+        await new Promise((r) => setTimeout(r, STORED_TOKENS_GRACE_MS));
+        return this.adoptStoredTokens();
       }
-      // Refused: another process may have just spent this refresh token on
-      // a server that rotates them. Its tokens are about to be stored; take
-      // them rather than end the session.
-      await new Promise((r) => setTimeout(r, STORED_TOKENS_GRACE_MS));
-      return this.adoptStoredTokens();
-    }
+    });
   }
 
   /**
@@ -1192,82 +1212,94 @@ export class JMAPClient {
     };
     let response = await fetchSessionDoc();
 
-    // A redirect the platform followed may have dropped the Authorization
-    // header (iOS NSURLSession does; OkHttp does for another scheme, host or
-    // port). The server then answers 401, or - Stalwart - 200 with an empty
-    // session, although the credentials are fine. RN's fetch never sets
-    // `response.redirected`, so also compare the final URL with the one
-    // requested, and refetch it with the header (webmail #892).
-    const finalUrl = canonicalUrl((response as { url?: string }).url || requested);
-    const redirected =
-      Boolean((response as { redirected?: boolean }).redirected) || finalUrl !== canonicalUrl(requested);
-    let refetched = false;
-    const refetchRedirected = async (): Promise<Response> => {
-      // Credentials only follow a redirect within the same host (or its
-      // https upgrade), the rule secureFetch applies. Anything else fails as
-      // a discovery error, not an auth one, so a stored account survives it.
-      if (!mayFollowRedirect(canonicalUrl(requested), finalUrl)) {
-        throw new Error(`Session discovery failed: redirected to ${finalUrl}`);
+    const statusAccountId = this.credentials
+      ? generateAccountId(this.credentials.username, this.credentials.serverUrl)
+      : null;
+    try {
+      // A redirect the platform followed may have dropped the Authorization
+      // header (iOS NSURLSession does; OkHttp does for another scheme, host or
+      // port). The server then answers 401, or - Stalwart - 200 with an empty
+      // session, although the credentials are fine. RN's fetch never sets
+      // `response.redirected`, so also compare the final URL with the one
+      // requested, and refetch it with the header (webmail #892).
+      const finalUrl = canonicalUrl((response as { url?: string }).url || requested);
+      const redirected =
+        Boolean((response as { redirected?: boolean }).redirected) || finalUrl !== canonicalUrl(requested);
+      let refetched = false;
+      const refetchRedirected = async (): Promise<Response> => {
+        // Credentials only follow a redirect within the same host (or its
+        // https upgrade), the rule secureFetch applies. Anything else fails as
+        // a discovery error, not an auth one, so a stored account survives it.
+        if (!mayFollowRedirect(canonicalUrl(requested), finalUrl)) {
+          throw new Error(`Session discovery failed: redirected to ${finalUrl}`);
+        }
+        refetched = true;
+        return getSessionDoc(finalUrl);
+      };
+      if (redirected && response.status === 401) {
+        response = await refetchRedirected();
       }
-      refetched = true;
-      return getSessionDoc(finalUrl);
-    };
-    if (redirected && response.status === 401) {
-      response = await refetchRedirected();
-    }
 
-    if (response.status === 401) {
-      throw new AuthenticationError('Invalid credentials');
-    }
-    if (response.status === 402) {
-      // Stalwart answers 402 with a problem+json whose title names the
-      // missing factor ("TOTP code required" / "MFA code required").
-      let title = '';
-      try {
-        const body = (await response.json()) as { title?: string; detail?: string };
-        title = `${body?.title ?? ''} ${body?.detail ?? ''}`.toLowerCase();
-      } catch {
-        // fall through - treat any 402 as an MFA challenge
+      if (response.status === 401) {
+        throw new AuthenticationError('Invalid credentials');
       }
-      if (!title || title.includes('totp') || title.includes('mfa') || title.includes('factor')) {
-        throw new TotpRequiredError();
+      if (response.status === 402) {
+        // Stalwart answers 402 with a problem+json whose title names the
+        // missing factor ("TOTP code required" / "MFA code required").
+        let title = '';
+        try {
+          const body = (await response.json()) as { title?: string; detail?: string };
+          title = `${body?.title ?? ''} ${body?.detail ?? ''}`.toLowerCase();
+        } catch {
+          // fall through - treat any 402 as an MFA challenge
+        }
+        if (!title || title.includes('totp') || title.includes('mfa') || title.includes('factor')) {
+          throw new TotpRequiredError();
+        }
       }
-    }
-    if (!response.ok) {
-      throw new Error(`Session discovery failed: ${response.status} ${response.statusText}`);
-    }
-
-    let session = (await response.json()) as JMAPSession;
-
-    // Stalwart 307-redirects /.well-known/jmap to /jmap/session and answers
-    // the header-less redirected request with a 200 empty session.
-    const redirectedEmpty =
-      redirected &&
-      !refetched &&
-      (!session?.accounts || Object.keys(session.accounts).length === 0) &&
-      !session?.username;
-    if (redirectedEmpty) {
-      response = await refetchRedirected();
-      if (response.status === 401) throw new AuthenticationError('Invalid credentials');
       if (!response.ok) {
         throw new Error(`Session discovery failed: ${response.status} ${response.statusText}`);
       }
-      session = (await response.json()) as JMAPSession;
-    }
 
-    if (!fetchSessionDescribes(session)) {
-      throw new Error('Session discovery failed: response is not a JMAP session');
+      let session = await readSessionDocument(response);
+
+      // Stalwart 307-redirects /.well-known/jmap to /jmap/session and answers
+      // the header-less redirected request with a 200 empty session.
+      const redirectedEmpty =
+        redirected &&
+        !refetched &&
+        (!session?.accounts || Object.keys(session.accounts).length === 0) &&
+        !session?.username;
+      if (redirectedEmpty) {
+        response = await refetchRedirected();
+        if (response.status === 401) throw new AuthenticationError('Invalid credentials');
+        if (!response.ok) {
+          throw new Error(`Session discovery failed: ${response.status} ${response.statusText}`);
+        }
+        session = await readSessionDocument(response);
+      }
+
+      if (!fetchSessionDescribes(session)) {
+        throw new Error('Session discovery failed: response is not a JMAP session');
+      }
+      // Stalwart answers 200 with an empty session (no accounts) for missing or
+      // invalid credentials rather than a 401. Surface that as an auth failure
+      // so the user sees "Invalid credentials" instead of "No account found".
+      const hasAccount =
+        Object.keys(session.primaryAccounts ?? {}).length > 0 ||
+        Object.keys(session.accounts ?? {}).length > 0;
+      if (!hasAccount) {
+        throw new AuthenticationError('Invalid credentials');
+      }
+      return session;
+    } catch (err) {
+      // A 200 HTML sign-in page or invalid session payload cleared serverStatus
+      // inside authenticatedFetch; restore unreachable so the banner appears (#172).
+      if (!(err instanceof AuthenticationError) && !(err instanceof TotpRequiredError)) {
+        this.notifyServerStatus(statusAccountId, 'unreachable');
+      }
+      throw err;
     }
-    // Stalwart answers 200 with an empty session (no accounts) for missing or
-    // invalid credentials rather than a 401. Surface that as an auth failure
-    // so the user sees "Invalid credentials" instead of "No account found".
-    const hasAccount =
-      Object.keys(session.primaryAccounts ?? {}).length > 0 ||
-      Object.keys(session.accounts ?? {}).length > 0;
-    if (!hasAccount) {
-      throw new AuthenticationError('Invalid credentials');
-    }
-    return session;
   }
 
   private resolveAccountId(session: JMAPSession): string {
@@ -1698,6 +1730,21 @@ export function rewriteSessionUrl(
   }
   if (origin === serverOrigin) return url;
   return serverOrigin + url.slice(origin.length);
+}
+
+/**
+ * The session document of a 200. A body that isn't JSON is a sign-in page or
+ * proxy in front of the server (a VPN-only server reached without the VPN),
+ * which is a connection problem, not "JSON Parse error".
+ */
+async function readSessionDocument(response: Response): Promise<JMAPSession> {
+  try {
+    return (await response.json()) as JMAPSession;
+  } catch {
+    throw new NetworkError(
+      'Session discovery failed: the server answered with something other than JMAP, such as a sign-in page of a proxy or VPN',
+    );
+  }
 }
 
 async function readBodyText(response: Response): Promise<string> {

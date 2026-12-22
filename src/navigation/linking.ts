@@ -325,6 +325,8 @@ export interface DeepLinkNavigator {
   // when that account is not signed in on this device, 'switched' when the
   // app moved to it (see AccountSwitchResult).
   switchAccount?: (accountId: string) => Promise<AccountSwitchResult>;
+  openMessage?: (params: RootStackParamList['EmailThread']) => void;
+  activeAccount?: () => string | null;
 }
 
 /** Navigate for a parsed link. Returns false when nothing could be opened. */
@@ -336,17 +338,21 @@ export async function handleDeepLink(link: DeepLink, nav: DeepLinkNavigator): Pr
 
   switch (link.kind) {
     case 'message': {
+      const account = nav.activeAccount?.();
       const threadId = link.threadId ?? await nav.resolveThreadId(link.emailId, link.jmapAccountId);
       if (!threadId) return false;
+      if (nav.activeAccount && nav.activeAccount() !== account) return false;
       // A reply opens over the message, like the reader's own Reply: the
       // reader loads it (from its cache when offline) and then opens the
       // composer, or shows why it could not.
-      navigation.navigate('EmailThread', {
+      const params = {
         emailId: link.emailId,
         threadId,
         ...(link.jmapAccountId ? { jmapAccountId: link.jmapAccountId } : {}),
         ...(link.action === 'reply' ? { action: 'reply' as const } : {}),
-      });
+      };
+      if (nav.openMessage) nav.openMessage(params);
+      else navigation.navigate('EmailThread', params);
       return true;
     }
     case 'draft':
@@ -470,5 +476,42 @@ export function shareToDeepLink(share: SharePayload): DeepLink {
     cc: [],
     subject: share.subject,
     body: text || undefined,
+  };
+}
+
+/**
+ * Wait until the root navigation container is ready before dispatching a deep
+ * link or shared-content navigation (cold start / auth-gate flip).
+ */
+export async function waitForNavigationReady(
+  nav: { isReady(): boolean },
+  timeoutMs = 5000,
+  stepMs = 50,
+): Promise<boolean> {
+  if (nav.isReady()) return true;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, stepMs));
+    if (nav.isReady()) return true;
+  }
+  return nav.isReady();
+}
+
+/**
+ * Bind a NavigationContainer ref without letting an older unmounting Activity
+ * root clear a newer root's attached container instance.
+ */
+export function createGuardedNavRefBinder<T>(
+  target: { current: T | null },
+): (instance: T | null) => void {
+  let attached: T | null = null;
+  return (instance) => {
+    if (instance != null) {
+      attached = instance;
+      target.current = instance;
+    } else if (attached != null && target.current === attached) {
+      target.current = null;
+      attached = null;
+    }
   };
 }

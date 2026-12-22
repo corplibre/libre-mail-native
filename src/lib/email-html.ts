@@ -1,12 +1,14 @@
 // Safe HTML shaping for email bodies rendered inside a sandboxed WebView.
 //
 // Layered defenses (in order of importance):
-//   1. The WebView runs the content with `originWhitelist={['about:blank']}`
-//      and a strict Content-Security-Policy meta (default-src 'none'), so
-//      external resources are blocked by the engine itself unless the policy
-//      allows them. This is the primary boundary.
-//   2. `onShouldStartLoadWithRequest` refuses any navigation except the
-//      initial about:blank doc - links are opened in the OS browser / composer.
+//   1. The WebView runs the content with a strict Content-Security-Policy
+//      meta (default-src 'none'), so external resources are blocked by the
+//      engine itself unless the policy allows them. This is the primary
+//      boundary.
+//   2. `onShouldStartLoadWithRequest` sees every navigation
+//      (`WEBVIEW_ORIGIN_WHITELIST` in lib/webview-navigation) and refuses all
+//      but the initial about:blank doc - links are opened in the OS browser /
+//      composer only through its checks.
 //   3. This module pre-strips known-dangerous tags and on* attributes so the
 //      rendered DOM is also clean. Regex stripping is imperfect; it is here
 //      as belt-and-suspenders, not the primary defense. The attribute pass
@@ -24,6 +26,8 @@
 import { DARK_PENDING_CLASS, emailColorScheme, emailDarkCanvas, emailDarkModeCss, resolveColorSchemeMedia } from './email-dark-mode';
 import { mailFontStack, readingFontFaceCss, type AppFont } from '../theme/reading-fonts';
 import { decodeCharacterReferences } from './structured-mail/html-parser';
+import { MEASURE_RELEASED_ATTR, READING_MEASURE, type ReadingColumn } from './mail-reading';
+import { splitTextLinks } from './linkify-text';
 
 const FORBIDDEN_TAGS = [
   'script', 'iframe', 'object', 'embed', 'form',
@@ -322,8 +326,10 @@ function mapTags(
 
 const FORBIDDEN_TAG_SET = new Set(FORBIDDEN_TAGS);
 // `on*` handlers, and the rarer `formmethod`, `srcdoc`, `ping` families that
-// have a side-channel.
-const DANGEROUS_ATTR = /^(?:on|srcdoc$|ping$|formmethod$|formenctype$|formtarget$|form$)/;
+// have a side-channel. `contenteditable` (left in by newsletter editors such
+// as Sendy's) makes the body editable: a tap then places a caret instead of
+// following a link. The webmail's DOMPurify drops it as well.
+const DANGEROUS_ATTR = /^(?:on|srcdoc$|ping$|formmethod$|formenctype$|formtarget$|form$|contenteditable$)/;
 const URI_ATTRS = new Set(['href', 'src', 'action', 'xlink:href', 'formaction', 'poster', 'background']);
 
 /** Drop forbidden tags and dangerous attributes, neutralise unsafe URIs. */
@@ -405,6 +411,12 @@ function safeUri(raw: string): string {
     }
     return '#blocked';
   }
+  // A colon before the first `/`, `?` or `#` is still a scheme to the
+  // browser, which decodes every named character reference (`&period;`,
+  // `&plus;`, `&fjlig;`, ...) while the decoder above knows only a few: a
+  // scheme spelled with one of those reaches here undecoded. A relative URL
+  // can't start that way, so anything that does is refused.
+  if (/^[^/?#]*:/.test(trimmed)) return '#blocked';
   // No scheme: relative URL, fragment, or plain text. Safe to keep as-is.
   return raw;
 }
@@ -429,12 +441,15 @@ function safeSrcset(value: string): string {
   return kept.join(', ');
 }
 
+// URLs are found in the text as written, then escaped: found in the escaped
+// text, `<https://…>` kept its `&gt;` and a trailing `)` went along too.
 export function plainTextToSafeHtml(text: string): string {
-  const escaped = escapeHtml(text);
-  return escaped.replace(
-    /(https?:\/\/[^\s<>"']+)/g,
-    (url) => `<a href="${url}" rel="noopener noreferrer">${url}</a>`,
-  );
+  return splitTextLinks(text)
+    .map((seg) => {
+      const shown = escapeHtml(seg.text);
+      return seg.url ? `<a href="${escapeHtml(seg.url)}" rel="noopener noreferrer">${shown}</a>` : shown;
+    })
+    .join('');
 }
 
 // ─── External-resource detection / blocking ──────────────────────────────
@@ -724,7 +739,7 @@ export function hasRemoteContent(html: string): boolean {
 // Emails are authored for light mode; they are rendered true-to-life, and in
 // dark mode their colours are rewritten after layout by the injected pass in
 // ./email-dark-mode.
-function baseStyles(bodyPadding: string): string {
+function baseStyles(bodyPadding: string, readingColumn: ReadingColumn | undefined): string {
   return `
 html { background: #ffffff; height: auto !important; }
 /* The injected reporter lays wide content out at its natural width and scales
@@ -745,12 +760,13 @@ body {
   word-wrap: break-word;
   overflow-wrap: break-word;
 }
-/* A wide reading pane (tablet): keep lines readable instead of running
+${readingColumn ? '' : `/* A wide reading pane (tablet): keep lines readable instead of running
    150+ characters across. Phones never reach the breakpoint. */
 @media (min-width: 840px) {
   body { max-width: 720px; margin-left: auto; margin-right: auto; }
 }
-/* Only force the cap on images and tables that set no max-width of their own:
+`}${readingColumn === 'measure' ? `body:not([${MEASURE_RELEASED_ATTR}]) { max-width: ${READING_MEASURE} !important; margin-left: auto !important; margin-right: auto !important; min-width: 0 !important; }
+` : ''}/* Only force the cap on images and tables that set no max-width of their own:
    an !important 100% also overrides a sender's inline max-width, so an image
    sized by max-width + max-height + width:100% grows to the pane width while
    its max-height still clamps the height (squashed), and a table with
@@ -866,6 +882,7 @@ export interface WrapOptions {
   isDark?: boolean;
   darkCanvas?: string;
   messageSpacing?: MessageSpacing;
+  readingColumn?: ReadingColumn;
 }
 
 export interface PreparedEmailHtml {
@@ -910,7 +927,7 @@ function buildCsp(strict: boolean): string {
  * decision was native #49).
  */
 export function prepareEmailHtml(innerHtml: string, options: WrapOptions = {}): PreparedEmailHtml {
-  const { blockRemoteImages = false, cidMap, isDark = true, darkCanvas, messageSpacing = 'auto' } = options;
+  const { blockRemoteImages = false, cidMap, isDark = true, darkCanvas, messageSpacing = 'auto', readingColumn } = options;
   const cleaned = stripDangerousTags(innerHtml);
   const withCids = cidMap ? replaceCidRefs(cleaned, cidMap) : cleaned;
   let processed = withCids;
@@ -947,7 +964,7 @@ export function prepareEmailHtml(innerHtml: string, options: WrapOptions = {}): 
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta http-equiv="Content-Security-Policy" content="${buildCsp(blockRemoteImages)}">
 <meta name="referrer" content="no-referrer">
-<style>${baseStyles(bodyPadding)}${word ? WORD_HTML_CSS : ''}${darkCss}</style>
+<style>${baseStyles(bodyPadding, readingColumn)}${word ? WORD_HTML_CSS : ''}${darkCss}</style>
 </head>
 <body${bodyDir}>${resolveColorSchemeMedia(processed, isDark)}<style>html,body{height:auto!important;min-height:0!important;max-height:none!important}</style></body>
 </html>`;
@@ -991,9 +1008,10 @@ export function wrapPlainTextEmail(
      * body in the app document; monospace stays monospace.
      */
     readingFont?: AppFont;
+    readingColumn?: ReadingColumn;
   } = {},
 ): string {
-  const { isDark = true, font = 'sans', fontPx = 14, darkColors, readingFont } = options;
+  const { isDark = true, font = 'sans', fontPx = 14, darkColors, readingFont, readingColumn } = options;
   const cleaned = stripDangerousTags(innerHtml);
   const reading = font === 'sans' ? readingFont : undefined;
 
@@ -1025,9 +1043,10 @@ body {
 }
 a { color: ${link}; text-decoration: underline; }
 details > summary::-webkit-details-marker { display: none; }
-/* A wide reading pane (tablet): about 80 characters a line. */
+${readingColumn ? '' : `/* A wide reading pane (tablet): about 80 characters a line. */
 @media (min-width: 840px) { body { max-width: 80ch; } }
-`;
+`}${readingColumn === 'measure' ? `body { max-width: ${font === 'mono' ? '80ch' : READING_MEASURE}; margin-left: auto; margin-right: auto; }
+` : ''}`;
 
   return `<!doctype html>
 <html style="color-scheme: ${isDark ? 'dark' : 'light'};">

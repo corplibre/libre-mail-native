@@ -2,7 +2,7 @@ import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Mail as MailIcon, CalendarDays } from '../icons';
+import { Mail as MailIcon, CalendarEvent as CalendarEventIcon } from '../icons';
 import { format, isAfter, parseISO, type Locale } from 'date-fns';
 import type { ContactCard, Email, CalendarEvent } from '../../api/types';
 import type { RootStackParamList } from '../../navigation/types';
@@ -238,7 +238,7 @@ export function ContactActivity({ contact }: Props) {
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionIcon}>
-            <CalendarDays size={16} color={c.textMuted} />
+            <CalendarEventIcon size={16} color={c.textMuted} />
           </View>
           <Text style={styles.sectionLabel}>{t('contacts.activity.upcoming_events', 'Upcoming Events')}</Text>
         </View>
@@ -279,11 +279,10 @@ function makeStyles(c: ThemePalette) {
     // Fill the row: shrink-wrapped, Android measured the letter-spaced
     // label a few px short and wrapped its last word out of sight ("WOR").
     flex: 1,
-    ...typography.bodyMedium,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
     color: c.textSecondary,
-    textTransform: 'uppercase',
-    fontSize: 11,
-    letterSpacing: 0.6,
   },
   sectionBody: { paddingLeft: spacing.lg + spacing.xs, gap: spacing.xs },
   loading: { paddingVertical: spacing.sm, alignItems: 'flex-start' },

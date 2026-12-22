@@ -103,7 +103,28 @@ describe('a refused stored sign-in', () => {
     expect(reauth?.method).toBe('token');
     __setSsoOnlyForTests(false);
     try {
-      expect(reauthStart(reauth)).toEqual({ step: 'password', email: '', serverUrl: 'https://mail.example.org', tokenMode: true });
+      expect(reauthStart(reauth)).toEqual({ step: 'password', email: '', serverUrl: 'https://mail.example.org', webmailUrl: '', tokenMode: true });
+    } finally { __setSsoOnlyForTests(true); }
+  });
+
+  it('remembers the webmail an OAuth account signed in through', async () => {
+    useAccountStore.getState().updateAccount(A, { webmailUrl: 'https://webmail.example.org' });
+    stored.creds = {
+      serverUrl: 'https://mail.example.org', username: 'usera@example.org', password: '',
+      accessToken: 'tok', tokenEndpoint: 'https://webmail.example.org/token',
+    };
+    loadAccount.mockRejectedValue(new AuthenticationError('Session expired'));
+
+    await useAuthStore.getState().restoreSession();
+
+    const reauth = useAuthStore.getState().reauth;
+    expect(reauth).toEqual({
+      accountId: A, serverUrl: 'https://mail.example.org', username: 'usera@example.org',
+      method: 'oauth', webmailUrl: 'https://webmail.example.org',
+    });
+    __setSsoOnlyForTests(false);
+    try {
+      expect(reauthStart(reauth).webmailUrl).toBe('https://webmail.example.org');
     } finally { __setSsoOnlyForTests(true); }
   });
 
@@ -125,7 +146,7 @@ describe('reauthStart', () => {
   it('single sign-on only: every account signs in again at the one button', () => {
     for (const method of ['password', 'oauth', 'token', 'device'] as const) {
       expect(reauthStart({ accountId: A, serverUrl: 'https://m', username: 'u@x', method }))
-        .toEqual({ step: 'choose', email: '', serverUrl: '', tokenMode: false });
+        .toEqual({ step: 'choose', email: '', serverUrl: '', webmailUrl: '', tokenMode: false });
     }
   });
 
@@ -133,10 +154,20 @@ describe('reauthStart', () => {
     __setSsoOnlyForTests(false);
     try {
     expect(reauthStart({ accountId: A, serverUrl: 'https://m', username: 'u@x', method: 'password' }))
-      .toEqual({ step: 'password', email: 'u@x', serverUrl: 'https://m', tokenMode: false });
+      .toEqual({ step: 'password', email: 'u@x', serverUrl: 'https://m', webmailUrl: '', tokenMode: false });
     expect(reauthStart({ accountId: A, serverUrl: 'https://m', username: 'u@x', method: 'oauth' }))
-      .toEqual({ step: 'confirm', email: 'u@x', serverUrl: 'https://m', tokenMode: false });
+      .toEqual({ step: 'confirm', email: 'u@x', serverUrl: 'https://m', webmailUrl: '', tokenMode: false });
     expect(reauthStart(null).step).toBe('choose');
+    } finally { __setSsoOnlyForTests(true); }
+  });
+
+  it('opens an OAuth account that came through a webmail at that webmail, a password one at its server', () => {
+    __setSsoOnlyForTests(false);
+    try {
+      const viaWebmail = { accountId: A, serverUrl: 'https://mail.example.org', username: 'u@x', webmailUrl: 'https://webmail.example.org' };
+      expect(reauthStart({ ...viaWebmail, method: 'oauth' }))
+        .toEqual({ step: 'confirm', email: 'u@x', serverUrl: 'https://mail.example.org', webmailUrl: 'https://webmail.example.org', tokenMode: false });
+      expect(reauthStart({ ...viaWebmail, method: 'password' }).webmailUrl).toBe('');
     } finally { __setSsoOnlyForTests(true); }
   });
 });

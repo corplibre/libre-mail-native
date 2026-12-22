@@ -2,9 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, Alert, Linking } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { ArrowDown, ArrowUp, Check, ChevronRight, ExternalLink, Mail, Plus, Star, Trash2, Users } from '../icons';
+import { ArrowDown, ArrowUp, Check, ChevronRight, ExternalLink, Mail, Plus, Star, Trash2, User, Users } from '../icons';
 import { SettingsSection, SettingItem } from './settings-section';
 import Button from '../Button';
+import SenderAvatar from '../SenderAvatar';
 import { spacing, radius, typography, componentSizes, type ThemePalette } from '../../theme/tokens';
 import { useColors } from '../../theme/colors';
 import { useAuthStore } from '../../stores/auth-store';
@@ -201,9 +202,12 @@ export function AccountSettings() {
             const rowText = accountRowText(a, accounts);
             return (
               <View key={a.id} style={[styles.row, index > 0 && styles.rowBorder]}>
-                <View style={[styles.avatar, { backgroundColor: a.avatarColor }]}>
-                  <Text style={styles.avatarText}>{(a.displayName || a.username).slice(0, 1).toUpperCase()}</Text>
-                </View>
+                <SenderAvatar
+                  name={a.displayName || a.email || a.username}
+                  email={a.email || a.username}
+                  size={36}
+                  disableImages
+                />
                 <Pressable
                   style={{ flex: 1, minWidth: 0 }}
                   onPress={() => {
@@ -260,7 +264,7 @@ export function AccountSettings() {
                     accessibilityRole="button"
                     accessibilityLabel={t('settings.account.accounts.set_default', 'Set as default')}
                   >
-                    <Star size={14} color={isDefault ? c.warning : c.mutedForeground} fill={isDefault ? c.warning : 'transparent'} />
+                    <Star size={14} color={isDefault ? c.textMuted : c.textSecondary} fill={isDefault ? c.textMuted : 'transparent'} />
                   </Pressable>
                   <Pressable
                     style={styles.iconBtn}
@@ -315,7 +319,7 @@ export function AccountSettings() {
                   ]}
                 >
                   <View style={[styles.avatar, { backgroundColor: c.muted }]}>
-                    <Users size={14} color={c.mutedForeground} />
+                    <User size={14} color={c.mutedForeground} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.rowName} numberOfLines={1}>{s.name}</Text>
@@ -395,7 +399,6 @@ function makeStyles(c: ThemePalette) {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { ...typography.bodyMedium, color: '#ffffff' },
   rowTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowName: { ...typography.bodyMedium, color: c.text, flexShrink: 1 },
   rowSub: { ...typography.caption, color: c.mutedForeground },

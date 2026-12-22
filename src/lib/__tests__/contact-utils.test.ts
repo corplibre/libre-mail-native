@@ -3,6 +3,7 @@ import {
   deriveFullName,
   findContactPhotoEntry,
   getContactDisplayName,
+  getContactKeywords,
   getContactSortName,
   getCustomFullName,
   getContactPhotoRef,
@@ -252,5 +253,16 @@ describe('readings on personal cards', () => {
     const card = { id: 'x', name: { components: [{ kind: 'given', value: 'Siobhan', phonetic: 'Shivawn' }, { kind: 'surname', value: 'Kelly' }] } } as unknown as ContactCard;
     expect(getContactReading(card, false)).toBe('Shivawn Kelly');
     expect(getContactReading(card, true)).toBe('Kelly Shivawn');
+  });
+});
+
+describe('getContactKeywords', () => {
+  it('ignores false entries and blank category keys written by iOS (#1826)', () => {
+    const c: ContactCard = {
+      id: 'c1',
+      addressBookIds: { ab1: true },
+      keywords: { Work: true, '': true, '   ': true, Hidden: false },
+    };
+    expect(getContactKeywords(c)).toEqual(['Work']);
   });
 });

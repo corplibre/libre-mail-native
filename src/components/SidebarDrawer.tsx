@@ -5,16 +5,19 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  Inbox, Send, File as FileIcon, Trash2, Ban, Archive, Star,
-  Folder, FolderOpen, ChevronDown, ChevronRight, X, Settings, LogOut, Check, Plus,
-  Clock, Layers, Users, Tag, Mails, MoreHorizontal, Share2, MailOpen, StickyNote, AlarmClock, Flag,
-  CheckCheck, Eraser, FolderPlus, Pencil, AlertTriangle, UserMinus, Bell, BellOff, RotateCcw,
-  ArrowUp, ArrowDown,
+  Inbox, Trash2, Star,
+  Folder, ChevronDown, ChevronRight, X, Settings, LogOut, Check, Plus,
+  Users, Tag,
+  CheckCheck, FolderPlus, AlertTriangle, UserMinus, Bell, BellOff, RotateCcw,
+  ArrowUp, ArrowDown, ChevronUp,
+  TrashX, Mail, CalendarClock,
+  Stack2,
+  CursorText, Share, MoreVertical,
   type AppIcon,
 } from './icons';
 import { moveSharedMailAccountBy, sharedMailOrderIds, sortSharedMailAccounts } from '../lib/shared-mail-order';
 import { spacing, radius, typography, type ThemePalette } from '../theme/tokens';
-import { useColors } from '../theme/colors';
+import { useColors, tintWithAlpha } from '../theme/colors';
 import { useAnimDuration } from '../theme/dynamic';
 import { useEmailStore, spannedAccounts, trashAndJunkIds } from '../stores/email-store';
 import { useAuthStore } from '../stores/auth-store';
@@ -23,17 +26,20 @@ import { useSettingsStore } from '../stores/settings-store';
 import { useKeywordsStore, keywordToken } from '../stores/keywords-store';
 import { useLocaleStore } from '../stores/locale-store';
 import { MAX_ACCOUNTS, accountRowText, serverHostLabel } from '../lib/account-utils';
+import { accountServerLine } from '../lib/account-labels';
 import { accountInboxUnread } from '../lib/account-inbox-unread';
 import { toUnicodeEmail } from '../lib/idn';
 import {
-  buildMailboxTree, flattenVisible, mailboxSubtreeIds, ownMailboxes, type MailboxNode,
+  buildMailboxTree, findTrashMailbox, flattenVisible, mailboxSubtreeIds, ownMailboxes, type MailboxNode,
 } from '../lib/mailbox-tree';
+import { emptyFolderMovesToTrash, emptyFolderPrompt } from '../lib/empty-folder-text';
 import { localizeMailboxName } from '../lib/mailbox-label';
 import { showUnifiedSection, unifiedViewOffered, visibleCrossViews } from '../lib/unified-section';
-import { generateAvatarColor, getAccountInitials } from '../lib/avatar-utils';
+import { getAccountInitials } from '../lib/avatar-utils';
+import SenderAvatar from './SenderAvatar';
 import { jmapClient } from '../api/jmap-client';
 import {
-  markMailboxesAsRead, emptyMailbox, createMailbox, updateMailbox, deleteMailbox,
+  markMailboxesAsRead, emptyMailbox, moveMailboxEmailsToTrash, createMailbox, updateMailbox, deleteMailbox,
 } from '../api/email';
 import { useTagCountsStore } from '../stores/tag-counts-store';
 import { sidebarTagRows } from '../lib/keyword-nesting';
@@ -59,7 +65,7 @@ import {
   type NotificationMutes,
 } from '../lib/notification-mutes';
 import { serverSupportsEmailPush } from '../lib/push-notifications';
-import { mailboxIconKind, type MailboxIconKind } from '../lib/mailbox-icon';
+import { mailboxIcon } from './mailbox-icons';
 import { useSheetBottomInset } from '../lib/sheet-bottom-inset';
 import { gateFolderActions, unreadInTree } from '../lib/folder-sheet-actions';
 import { compactSharedTree, type CompactMailboxNode } from '../lib/compact-shared-mailbox';
@@ -86,30 +92,6 @@ const UNIFIED_ROLES: UnifiedRole[] = ['sent', 'drafts', 'archive', 'junk', 'tras
 // Role folders that are kept out of the own tree while a virtual row stands
 // in for them (#495).
 const HIDDEN_WITH_VIRTUAL_ROW = new Set(['scheduled']);
-
-// Distinct icons for the special-use roles (#288), else a plain folder: by
-// role only, never by name (lib/mailbox-icon.ts, #80).
-const ICONS: Record<MailboxIconKind, AppIcon> = {
-  inbox: Inbox,
-  sent: Send,
-  drafts: FileIcon,
-  trash: Trash2,
-  junk: Ban,
-  archive: Archive,
-  important: Flag,
-  flagged: Star,
-  all: Mails,
-  memos: StickyNote,
-  scheduled: Clock,
-  snoozed: AlarmClock,
-  shared: Users,
-  folder: Folder,
-  'folder-open': FolderOpen,
-};
-
-function iconFor(role: string | null | undefined, hasChildren: boolean, isExpanded: boolean): AppIcon {
-  return ICONS[mailboxIconKind(role, hasChildren, isExpanded)];
-}
 
 const ROLE_COLOR_FIXED: Record<string, string> = {
   inbox: '#60a5fa',
@@ -245,6 +227,17 @@ function SidebarRow({
         </View>
       )}
       <RowCounts unread={unread} total={total} showTotal={showTotal} onPressUnread={onPressUnread} />
+      {onLongPress && !isAccountHeader && (
+        <Pressable
+          onPress={onLongPress}
+          hitSlop={8}
+          style={styles.rowMore}
+          accessibilityRole="button"
+          accessibilityLabel={t('sidebar.folder_options', 'Options for {name}', { name: label })}
+        >
+          <MoreVertical size={16} color={c.textMuted} />
+        </Pressable>
+      )}
     </Pressable>
   );
 }
@@ -349,9 +342,11 @@ interface SidebarDrawerProps {
   onClose: () => void;
   /** Render as a permanent sidebar (wide screens) instead of a modal drawer. */
   docked?: boolean;
+  /** Open with the account switcher expanded (e.g. from the header avatar). */
+  openAccountMenu?: boolean;
 }
 
-export default function SidebarDrawer({ visible, onClose, docked = false }: SidebarDrawerProps) {
+export default function SidebarDrawer({ visible, onClose, docked = false, openAccountMenu = false }: SidebarDrawerProps) {
   const c = useColors();
   const styles = React.useMemo(() => makeStyles(c), [c]);
   const t = useLocaleStore((s) => s.t);
@@ -687,18 +682,19 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
       });
     }
     if (mb.role === 'trash' || mb.role === 'junk' || mb.role === 'spam') {
+      const prompt = emptyFolderPrompt(mb, false, name);
       actions.push({
         key: 'empty',
-        label: t('mailbox_context_menu.empty_folder', 'Empty folder'),
-        icon: Eraser,
+        label: t(prompt.titleKey, prompt.titleDefault),
+        icon: TrashX,
         destructive: true,
         onPress: () => Alert.alert(
-          t('email_list.empty_folder.confirm_title', 'Empty folder'),
-          t('email_list.empty_folder.confirm_message', 'All emails in this folder will be permanently deleted. This action cannot be undone.'),
+          t(prompt.titleKey, prompt.titleDefault, prompt.values),
+          t(prompt.messageKey, prompt.messageDefault, prompt.values),
           [
             { text: t('common.cancel', 'Cancel'), style: 'cancel' },
             {
-              text: t('email_list.empty_folder.confirm_button', 'Empty folder'),
+              text: t(prompt.confirmKey, prompt.confirmDefault, prompt.values),
               style: 'destructive',
               onPress: () => void runFolderAction(
                 t('mailbox_context_menu.toast_error_empty', 'Failed to empty folder'),
@@ -709,6 +705,40 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
           ],
         ),
       });
+    } else if (!mb.role && mb.totalEmails > 0 && mb.myRights?.mayRemoveItems !== false) {
+      const { deleteAction, permanentlyDeleteJunk } = useSettingsStore.getState();
+      const movesToTrash = emptyFolderMovesToTrash(mb.role, deleteAction, permanentlyDeleteJunk);
+      const scoped = mb.isShared
+        ? mailboxes.filter((m) => m.isShared && m.accountId === mb.accountId)
+        : ownMailboxes(mailboxes);
+      const trash = findTrashMailbox(scoped);
+      if (!movesToTrash || trash) {
+        const prompt = emptyFolderPrompt(mb, movesToTrash, name);
+        actions.push({
+          key: 'empty',
+          label: t('mailbox_context_menu.empty_folder', 'Empty folder'),
+          icon: TrashX,
+          destructive: true,
+          onPress: () => Alert.alert(
+            t(prompt.titleKey, prompt.titleDefault, prompt.values),
+            t(prompt.messageKey, prompt.messageDefault, prompt.values),
+            [
+              { text: t('common.cancel', 'Cancel'), style: 'cancel' },
+              {
+                text: t(prompt.confirmKey, prompt.confirmDefault, prompt.values),
+                style: 'destructive',
+                onPress: () => void runFolderAction(
+                  t('mailbox_context_menu.toast_error_empty', 'Failed to empty folder'),
+                  () => (movesToTrash && trash
+                    ? moveMailboxEmailsToTrash(ref.id, trash.originalId ?? trash.id, ref.accountId)
+                    : emptyMailbox(ref.id, ref.accountId)),
+                  currentMailboxId === mb.id,
+                ),
+              },
+            ],
+          ),
+        });
+      }
     }
     if (mb.myRights?.mayCreateChild !== false) {
       actions.push({
@@ -736,7 +766,7 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
       actions.push({
         key: 'share',
         label: t('mailbox_context_menu.share', 'Share…'),
-        icon: Share2,
+        icon: Share,
         onPress: () => setSharing({ mailbox: mb, name }),
       });
     }
@@ -744,7 +774,7 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
       actions.push({
         key: 'rename',
         label: t('mailbox_context_menu.rename', 'Rename...'),
-        icon: Pencil,
+        icon: CursorText,
         onPress: () => setPrompt({
           title: t('mailbox_context_menu.rename', 'Rename...'),
           message: t('mailbox_context_menu.prompt_rename', 'Enter a new name for this folder.'),
@@ -914,7 +944,7 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
     };
   }, [mailboxes, accountSnapshots, activeAccountId, unifiedCrossAccount, includeGroupInUnified]);
 
-  const unifiedIcon = (role: UnifiedRole): AppIcon => iconFor(role, false, false);
+  const unifiedIcon = (role: UnifiedRole): AppIcon => mailboxIcon(role, false, false);
 
   const slideX = React.useRef(new Animated.Value(-Dimensions.get('window').width)).current;
   const overlayOpacity = React.useRef(new Animated.Value(0)).current;
@@ -935,36 +965,44 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
 
   React.useEffect(() => {
     if (visible) {
+      if (openAccountMenu) setAccountMenuOpen(true);
       runOpen();
     } else {
+      setAccountMenuOpen(false);
       Animated.parallel([
         Animated.timing(slideX, { toValue: -Dimensions.get('window').width, duration: closeDuration, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
         Animated.timing(overlayOpacity, { toValue: 0, duration: closeDuration, useNativeDriver: true }),
       ]).start();
     }
-  }, [visible, runOpen, slideX, overlayOpacity, closeDuration]);
+  }, [visible, openAccountMenu, runOpen, slideX, overlayOpacity, closeDuration]);
 
-  const accountEmail = username || '';
-  const initials = React.useMemo(
-    () => getAccountInitials('', accountEmail),
-    [accountEmail],
-  );
-  const avatarBg = React.useMemo(
-    () => (accountEmail ? generateAvatarColor(accountEmail) : c.primary),
-    [accountEmail],
-  );
   const hostname = React.useMemo(() => {
     if (!serverUrl) return '';
     try { return new URL(serverUrl).hostname; } catch { return serverUrl; }
   }, [serverUrl]);
-  // The header names the server with its port when that isn't the default:
-  // two servers on one host are two accounts with the same address.
-  const hostLabel = React.useMemo(() => (serverUrl ? serverHostLabel(serverUrl) : ''), [serverUrl]);
+  const activeAccount = React.useMemo(
+    () => accounts.find((a) => a.id === activeAccountId),
+    [accounts, activeAccountId],
+  );
   const accountEmailFull = React.useMemo(() => {
-    if (!username) return hostname;
-    if (username.includes('@')) return username;
-    return hostname ? `${username}@${hostname}` : username;
-  }, [username, hostname]);
+    const email = activeAccount?.email || username;
+    if (!email) return hostname;
+    if (email.includes('@')) return email;
+    return hostname ? `${email}@${hostname}` : email;
+  }, [activeAccount, username, hostname]);
+  const accountDisplayName = activeAccount?.displayName || accountEmailFull || t('settings.account.title', 'Account');
+  const needsServerLine = React.useMemo(() => {
+    if (!activeAccount) return false;
+    const key = (activeAccount.email || activeAccount.username).trim().toLowerCase();
+    return accounts.some((a) => a.id !== activeAccount.id && (a.email || a.username).trim().toLowerCase() === key);
+  }, [activeAccount, accounts]);
+  const headerSubtitle = React.useMemo(() => {
+    const email = accountEmailFull ? toUnicodeEmail(accountEmailFull) : '';
+    const server = needsServerLine && activeAccount ? accountServerLine(activeAccount, accounts) : null;
+    if (server && email && accountDisplayName !== email) return `${email} (${server})`;
+    if (server) return server;
+    return email && accountDisplayName !== email ? email : '';
+  }, [accountDisplayName, accountEmailFull, activeAccount, accounts, needsServerLine]);
 
   const confirmRemoveAccount = (acc: { id: string; email: string; username: string }) => {
     const label = acc.email || acc.username;
@@ -1003,13 +1041,11 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
             onPress={() => setAccountMenuOpen((v) => !v)}
             style={({ pressed }) => [styles.account, pressed && styles.accountPressed]}
           >
-            <View style={[styles.accountAvatar, { backgroundColor: avatarBg }]}>
-              <Text style={styles.accountAvatarText}>{initials}</Text>
-            </View>
+            <SenderAvatar name={accountDisplayName} email={accountEmailFull} size={36} disableImages />
             <View style={styles.accountInfo}>
-              <Text style={styles.accountName} numberOfLines={1}>{username || t('settings.account.title', 'Account')}</Text>
-              {hostLabel ? (
-                <Text style={styles.accountEmail} numberOfLines={1}>{hostLabel}</Text>
+              <Text style={styles.accountName} numberOfLines={1}>{accountDisplayName}</Text>
+              {headerSubtitle ? (
+                <Text style={styles.accountEmail} numberOfLines={1}>{headerSubtitle}</Text>
               ) : null}
             </View>
             {busy ? (
@@ -1071,7 +1107,7 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
                       </View>
                       {isActive && (
                         <View style={styles.accountMenuCheckBadge}>
-                          <Check size={10} color={c.primaryForeground} strokeWidth={3} />
+                          <Check size={12} color={c.primaryForeground} strokeWidth={3} />
                         </View>
                       )}
                     </View>
@@ -1081,7 +1117,7 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
                           {toUnicodeEmail(rowText.title)}
                         </Text>
                         {acc.isDefault && (
-                          <Star size={12} color="#f59e0b" fill="#f59e0b" />
+                          <Star size={12} color={c.textMuted} fill={c.textMuted} />
                         )}
                       </View>
                       {rowText.subtitle ? (
@@ -1090,7 +1126,7 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
                       <View style={styles.accountMenuStatusRow}>
                         {acc.hasError ? (
                           <>
-                            <AlertTriangle size={10} color={c.error} />
+                            <AlertTriangle size={12} color={c.error} />
                             <Text style={[styles.accountMenuStatusText, { color: c.error }]} numberOfLines={1}>
                               {acc.needsSignIn
                                 ? t('sidebar.account_sign_in_again', 'Sign in again')
@@ -1227,7 +1263,7 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
               accessibilityState={{ selected: allInboxesShown }}
               accessibilityLabel={unreadRowLabel(unifiedInboxLabel, unifiedCounts.inbox.unread, t)}
             >
-              <Layers size={16} color={c.textSecondary} />
+              <Inbox size={16} color={c.textSecondary} />
               <Text style={styles.quickRowLabel}>{unifiedInboxLabel}</Text>
               <View style={{ flex: 1 }} />
               <RowCounts unread={unifiedCounts.inbox.unread} total={unifiedCounts.inbox.total} showTotal={showFolderTotalCount} />
@@ -1237,7 +1273,7 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
             style={({ pressed }) => [styles.quickRow, pressed && styles.rowPressed]}
             onPress={() => { onClose(); navigation.navigate('Scheduled'); }}
           >
-            <Clock size={16} color={c.textSecondary} />
+            <CalendarClock size={16} color={c.textSecondary} />
             <Text style={styles.quickRowLabel}>{t('sidebar.scheduled', 'Scheduled')}</Text>
           </Pressable>
 
@@ -1255,9 +1291,9 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
               {unifiedExpanded && (
                 <>
                   {([
-                    { view: 'unread' as const, Icon: MailOpen, label: t('sidebar.unified_all_unread', 'All unread'), unread: unifiedCounts.crossUnread },
+                    { view: 'unread' as const, Icon: Mail, label: t('sidebar.unified_all_unread', 'All unread'), unread: unifiedCounts.crossUnread },
                     { view: 'starred' as const, Icon: Star, label: t('sidebar.unified_all_starred', 'All starred'), unread: 0 },
-                    { view: 'all' as const, Icon: Mails, label: t('sidebar.unified_all_mail', 'All mail'), unread: unifiedCounts.crossUnread },
+                    { view: 'all' as const, Icon: Stack2, label: t('sidebar.unified_all_mail', 'All mail'), unread: unifiedCounts.crossUnread },
                   ]).filter((row) => crossViews.includes(row.view)).map((row) => (
                     <SidebarRow
                       key={row.view}
@@ -1342,7 +1378,7 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
                 // tapping it only opens or closes that account's folders.
                 const Icon = node.isAccountNode
                   ? Users
-                  : iconFor(node.role, hasChildren, isExpanded);
+                  : mailboxIcon(node.role, hasChildren, isExpanded);
                 const isSelected = !node.isAccountNode && !tagViewActive && !unifiedShown && node.id === currentMailboxId;
                 return (
                   <SidebarRow
@@ -1423,7 +1459,7 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
               })}
               {tagsExpanded && (tagRows.hiddenCount > 0 || showAllTags) && (
                 <SidebarRow
-                  icon={<MoreHorizontal size={16} color={c.textMuted} />}
+                  icon={showAllTags ? <ChevronUp size={16} color={c.textMuted} /> : <ChevronDown size={16} color={c.textMuted} />}
                   label={showAllTags
                     ? t('sidebar.show_fewer_tags', 'Show less')
                     : t('sidebar.show_all_tags', 'Show all ({count})', { count: tagRows.hiddenCount })}
@@ -1512,18 +1548,16 @@ function makeStyles(c: ThemePalette) {
     top: 0, bottom: 0, left: 0,
     width: '85%',
     maxWidth: 340,
-    // Mirror webmail's bg-secondary in both palettes - was hardcoded to the
-    // dark-mode value, which left light mode unreadable (dark bg + dark text).
-    backgroundColor: c.secondary,
+    backgroundColor: c.sidebar,
     borderRightWidth: 1,
-    borderRightColor: c.border,
+    borderRightColor: c.sidebarBorder,
   },
   drawerSafe: { flex: 1 },
   docked: {
     width: DOCKED_WIDTH,
-    backgroundColor: c.secondary,
+    backgroundColor: c.sidebar,
     borderRightWidth: 1,
-    borderRightColor: c.border,
+    borderRightColor: c.sidebarBorder,
   },
 
   // Header
@@ -1593,7 +1627,7 @@ function makeStyles(c: ThemePalette) {
     paddingVertical: 10,
   },
   accountMenuRowActive: {
-    backgroundColor: 'rgba(59,130,246,0.08)',
+    backgroundColor: tintWithAlpha(c.primary, 0.1, c.sidebarAccent),
   },
   accountMenuAvatarWrap: {
     position: 'relative',
@@ -1617,7 +1651,7 @@ function makeStyles(c: ThemePalette) {
     backgroundColor: c.primary,
     alignItems: 'center', justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#1f1f1f',
+    borderColor: c.popover,
   },
   accountMenuInfo: { flex: 1, minWidth: 0, paddingTop: 1 },
   accountMenuNameRow: {
@@ -1645,7 +1679,7 @@ function makeStyles(c: ThemePalette) {
   accountMenuStatusDot: {
     width: 6, height: 6,
     borderRadius: 3,
-    backgroundColor: '#22c55e',
+    backgroundColor: c.success,
   },
   accountMenuStatusDotOffline: {
     backgroundColor: c.textMuted,
@@ -1705,9 +1739,10 @@ function makeStyles(c: ThemePalette) {
     alignItems: 'center',
     gap: spacing.sm,
     minHeight: 44,
+    marginHorizontal: spacing.sm,
+    marginVertical: 1,
     paddingHorizontal: spacing.md,
-    borderLeftWidth: 2,
-    borderLeftColor: 'transparent',
+    borderRadius: radius.lg,
   },
   quickRowLabel: { ...typography.body, color: c.text },
 
@@ -1723,14 +1758,22 @@ function makeStyles(c: ThemePalette) {
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 44,
-    paddingRight: spacing.sm,
-    borderLeftWidth: 2,
-    borderLeftColor: 'transparent',
+    marginHorizontal: spacing.sm,
+    marginVertical: 1,
+    paddingRight: spacing.xs,
+    borderRadius: radius.lg,
   },
   rowPressed: { backgroundColor: c.surfaceHover },
   rowSelected: {
-    backgroundColor: c.accent,
-    borderLeftColor: c.primary,
+    backgroundColor: tintWithAlpha(c.primary, 0.12, c.sidebarAccent),
+  },
+  rowMore: {
+    width: 32,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+    marginLeft: 2,
   },
   rowIndent: {
     flexDirection: 'row',

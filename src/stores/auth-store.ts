@@ -27,6 +27,8 @@ import { flushPersistedWrites } from './persist-storage';
 import { clearEmailDetailCache } from '../lib/email-detail-cache';
 import { clearBodyDocuments } from '../lib/email-body-document';
 import { clearBodyHeights } from '../lib/body-heights';
+import { clearVerifiedBrandSenders } from '../lib/avatar-bimi';
+import { bumpStoreEpoch } from '../lib/store-epoch';
 import { AccountLimitError, generateAccountId, MAX_ACCOUNTS } from '../lib/account-utils';
 import {
   runWebmailHandoff,
@@ -96,6 +98,12 @@ export interface ReauthTarget {
   username: string;
   /** 'device': the Libre Corp account, signed in to again through the portal. */
   method: 'password' | 'oauth' | 'token' | 'device';
+  /**
+   * The Bulwark webmail the account signed in through, when it did. An OAuth
+   * account signs in there again: its JMAP host may serve no webmail, and the
+   * server's own OAuth would hand out a grant for another client.
+   */
+  webmailUrl?: string;
 }
 
 export interface AuthState {
@@ -167,11 +175,13 @@ function clearViewerCaches(): void {
 // the user is signing out of everything — we don't want stale snapshots
 // lingering on disk for accounts that no longer exist.
 function clearAllFeatureStores(): void {
+  bumpStoreEpoch();
   useEmailStore.getState().clearAllAccounts();
   clearViewerCaches();
   useContactsStore.getState().reset();
   useCalendarStore.getState().reset();
   useFilterStore.getState().clearState();
+  clearVerifiedBrandSenders();
   clearDeviceWideAccountData();
   // Cache writes are held back briefly; get the signed-out data off disk now.
   void flushPersistedWrites();
@@ -201,6 +211,8 @@ async function forgetRemovedAccount(accountId: string): Promise<void> {
   void forgetCachedIdentities(accountId);
   // Drafts its composers kept on the device while signed out of the server.
   void clearRescuedDrafts(accountId);
+  // Queued offline mutations and sends belonging only to this login.
+  await useOutboxStore.getState().clearAccount(accountId).catch(() => undefined);
   try {
     const feeds = useCalendarSubscriptionsStore;
     // On a cold start the stored list may not have been read yet; written
@@ -281,7 +293,13 @@ async function reauthTargetFor(accountId: string): Promise<ReauthTarget | null> 
   const method: ReauthTarget['method'] = creds?.deviceAccount
     ? 'device'
     : creds?.accessToken ? (creds.tokenEndpoint ? 'oauth' : 'token') : 'password';
-  return { accountId, serverUrl: entry.serverUrl, username: creds?.username || entry.username, method };
+  return {
+    accountId,
+    serverUrl: entry.serverUrl,
+    username: creds?.username || entry.username,
+    method,
+    ...(entry.webmailUrl ? { webmailUrl: entry.webmailUrl } : {}),
+  };
 }
 
 async function keepForSignIn(accountId: string): Promise<ReauthTarget | null> {
@@ -526,9 +544,20 @@ function refetchFeatureStores(accountId: string): void {
   void reloadFeatureStores();
 }
 
+let deferredFeatureTimer: ReturnType<typeof setTimeout> | null = null;
+const DEFERRED_FEATURE_LOAD_MS = 7000;
+
+function cancelDeferredFeatureReads(): void {
+  if (deferredFeatureTimer) {
+    clearTimeout(deferredFeatureTimer);
+    deferredFeatureTimer = null;
+  }
+}
+
 // The reads of refetchFeatureStores, without the outbox: a start from the
 // saved session runs them before the server was checked (see
-// revalidateRestoredSession). Resolves when they have all ended.
+// revalidateRestoredSession). Mail loads first; contacts and calendars are
+// deferred until the inbox settles (or until their tab opens).
 function reloadFeatureStores(): Promise<void> {
   // Fire-and-forget: each store handles its own errors.
   const emailStore = useEmailStore.getState();
@@ -539,14 +568,19 @@ function reloadFeatureStores(): Promise<void> {
   if (emailStore.currentMailboxId) {
     reads.push(emailStore.refreshEmails());
   }
-  reads.push(useContactsStore.getState().fetchContacts());
-  const calendarStore = useCalendarStore.getState();
-  reads.push(calendarStore.fetchCalendars());
-  // Refresh the event range cached from last session (if any) so recurring
-  // events reflect new invitations / cancellations without the user swiping.
-  if (calendarStore.loadedRange) {
-    reads.push(calendarStore.refresh());
-  }
+  cancelDeferredFeatureReads();
+  const expectedAccount = useAccountStore.getState().activeAccountId;
+  deferredFeatureTimer = setTimeout(() => {
+    deferredFeatureTimer = null;
+    if (useAccountStore.getState().activeAccountId !== expectedAccount) return;
+    if (!jmapClient.isConnected) return;
+    void useContactsStore.getState().fetchContacts();
+    const calendarStore = useCalendarStore.getState();
+    void calendarStore.fetchCalendars();
+    if (calendarStore.loadedRange) {
+      void calendarStore.refresh();
+    }
+  }, DEFERRED_FEATURE_LOAD_MS);
   return Promise.allSettled(reads).then(() => undefined);
 }
 
@@ -1021,12 +1055,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await revokeStoredRefreshToken(currentId);
       await jmapClient.clearAccountCredentials(currentId);
       accountStore.removeAccount(currentId);
+      clearVerifiedBrandSenders(currentId);
       await forgetRemovedAccount(currentId);
     } else {
       await jmapClient.logout();
     }
 
     jmapClient.reset();
+    bumpStoreEpoch();
     clearAccountFeatureStores(currentId);
     // Neither the switch below nor a failed one, which puts back the account
     // it left, may bring the signed-out account back.
@@ -1172,6 +1208,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // account's last-known mail instead of flashing empty. The network
       // refresh below applies incremental updates on top.
       useEmailStore.getState().setActiveAccount(accountId);
+      bumpStoreEpoch();
 
       // Contacts and calendar stores aren't yet per-account, so they still
       // need a reset to avoid showing the previous account's data.
@@ -1282,6 +1319,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await jmapClient.clearAccountCredentials(accountId).catch(() => undefined);
     useEmailStore.getState().removeAccount(accountId);
     clearViewerCaches();
+    clearVerifiedBrandSenders(accountId);
     accountStore.removeAccount(accountId);
     await forgetRemovedAccount(accountId);
   },

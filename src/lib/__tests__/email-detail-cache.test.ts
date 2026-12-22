@@ -179,9 +179,11 @@ describe('loading a message', () => {
 
   it('has the viewer say a gone message is no longer available and refresh the list', () => {
     const viewer = fs.readFileSync(path.resolve(__dirname, '..', '..', 'screens/EmailThreadScreen.tsx'), 'utf8');
+    const friendly = fs.readFileSync(path.resolve(__dirname, '..', '..', 'lib/friendly-error.ts'), 'utf8');
     expect(viewer).toMatch(/if \(err instanceof EmailNotFoundError\) onGone\?\.\(\);/);
-    expect(viewer).toMatch(/const fetched = await ensureDetail\(activeEmailId, \(\) => \{ gone = true; \}\);/);
-    expect(viewer).toMatch(/t\('deep_link\.message_not_found', 'This message is no longer available\.'\)/);
+    expect(viewer).toMatch(/const fetched = await ensureDetail\(activeEmailId, \(\) => \{ gone = true; \}, \(err\) => \{ loadError = err; \}\);/);
+    expect(viewer).toMatch(/setError\(viewerLoadFailure\(\{ gone, online: useNetworkStore\.getState\(\)\.online, error: loadError \}, t\)\);/);
+    expect(friendly).toMatch(/t\('deep_link\.message_not_found', 'This message is no longer available\.'\)/);
     expect(viewer).toMatch(/if \(gone\) void useEmailStore\.getState\(\)\.refreshEmails\(\);/);
   });
 
@@ -209,6 +211,21 @@ describe('loading a message', () => {
     expect(fullGet).not.toHaveBeenCalled();
     expect(checked.keywords).toEqual({ $flagged: true });
     expect((await useOfflineCacheStore.getState().get('e1'))?.keywords).toEqual({ $flagged: true });
+  });
+
+  it('opens the offline copy of a message opened before the cache index was read', async () => {
+    await useOfflineCacheStore.getState().put(full('e1'), 100);
+    // A cold start: the cache is attached to the account, its index not read yet.
+    await useOfflineCacheStore.getState().setAccount(null);
+    void useOfflineCacheStore.getState().setAccount('login-1');
+    expect(useOfflineCacheStore.getState().hydrated).toBe(false);
+    fullGet.mockRejectedValue(new Error('Network request failed'));
+    flagsGet.mockRejectedValue(new Error('Network request failed'));
+
+    const email = await loadDetail('e1');
+
+    expect(email.bodyValues).toEqual(full('e1').bodyValues);
+    expect(fullGet).not.toHaveBeenCalled();
   });
 
   it('takes the inline image of an offline copy saved from Stalwart 1.0 into its attachments', async () => {

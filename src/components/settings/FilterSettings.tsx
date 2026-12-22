@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator, Alert } from 'react-native';
 import {
-  Plus, X, Code, AlertTriangle, Filter, RotateCcw, Lock,
-  ChevronUp, ChevronDown, Palmtree, ChevronRight,
+  Plus, Code, AlertTriangle, RotateCcw, Lock,
+  Palmtree, ChevronRight,
+  Trash2, FilterCog,
+  ArrowUp, ArrowDown,
 } from '../icons';
 import { SettingsSection, ToggleSwitch } from './settings-section';
 import Button from '../Button';
@@ -88,7 +90,7 @@ function VisualRuleSummary({ rule, t, c }: { rule: FilterRule; t: Translate; c: 
           const action = t(`settings.filters.action_types.${a.type}`, a.type);
           return (
             <React.Fragment key={i}>
-              {i > 0 && <Text style={styles.joiner}>›</Text>}
+              {i > 0 && <ChevronRight size={12} color={c.mutedForeground} />}
               <View style={styles.chip}>
                 <Text style={styles.chipText}>
                   <Text style={[styles.chipKey, { color: c.success }]}>{action}</Text>
@@ -166,8 +168,8 @@ export function FilterSettings({ onOpenVacation }: FilterSettingsProps = {}) {
 
   const {
     rules, isLoading, isSaving, error, isSupported, isOpaque, rawScript, vacationSettings, includeVacation,
-    vacationForward, sieveCapabilities,
-    selectAccount, saveFilters, addRule, updateRule, reorderRules, toggleRule,
+    serverRules, pluginSections, vacationForward, sieveCapabilities,
+    selectAccount, saveFilters, addRule, updateRule, removePluginSection, reorderRules, toggleRule,
     setOpaqueScript, resetToVisualBuilder, validateScript,
   } = useFilterStore();
   const periodsSupported = useFilterStore((s) => supportsPeriods(s.sieveCapabilities?.sieveExtensions));
@@ -387,9 +389,23 @@ export function FilterSettings({ onOpenVacation }: FilterSettingsProps = {}) {
           </Pressable>
         )}
 
-        {!isOpaque && rules.length === 0 && !showVacationBanner && (
+        {!isOpaque && !!serverRules.trim() && (
+          <View style={styles.ruleRow}>
+            <Lock size={16} color={c.mutedForeground} style={{ marginTop: 2 }} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <View style={styles.ruleNameRow}>
+                <Text style={styles.ruleName} numberOfLines={1}>
+                  {t('settings.filters.server_rules', 'Server rules')}
+                </Text>
+                <Badge>{t('settings.filters.origin_external', 'External')}</Badge>
+              </View>
+            </View>
+          </View>
+        )}
+
+        {!isOpaque && rules.length === 0 && !showVacationBanner && !serverRules.trim() && (
           <View style={styles.emptyState}>
-            <Filter size={40} color={c.mutedForeground} style={{ opacity: 0.4 }} />
+            <FilterCog size={40} color={c.mutedForeground} style={{ opacity: 0.4 }} />
             <Text style={styles.emptyText}>{t('settings.filters.no_rules', 'No filter rules')}</Text>
           </View>
         )}
@@ -477,7 +493,7 @@ export function FilterSettings({ onOpenVacation }: FilterSettingsProps = {}) {
                       accessibilityRole="button"
                       accessibilityLabel={t('settings.appearance.message_list_order.move_up', 'Move up')}
                     >
-                      <ChevronUp size={16} color={c.mutedForeground} />
+                      <ArrowUp size={16} color={c.mutedForeground} />
                     </Pressable>
                     <Pressable
                       onPress={() => moveRule(rule.id, 1)}
@@ -487,7 +503,7 @@ export function FilterSettings({ onOpenVacation }: FilterSettingsProps = {}) {
                       accessibilityRole="button"
                       accessibilityLabel={t('settings.appearance.message_list_order.move_down', 'Move down')}
                     >
-                      <ChevronDown size={16} color={c.mutedForeground} />
+                      <ArrowDown size={16} color={c.mutedForeground} />
                     </Pressable>
                   </View>
 
@@ -498,7 +514,7 @@ export function FilterSettings({ onOpenVacation }: FilterSettingsProps = {}) {
                     accessibilityRole="button"
                     accessibilityLabel={t('settings.filters.delete_rule', 'Delete Rule')}
                   >
-                    <X size={16} color={c.mutedForeground} />
+                    <Trash2 size={16} color={c.mutedForeground} />
                   </Pressable>
                 </View>
               );
@@ -506,6 +522,36 @@ export function FilterSettings({ onOpenVacation }: FilterSettingsProps = {}) {
           </View>
         )}
       </SettingsSection>
+
+      {!isOpaque && pluginSections.length > 0 && (
+        <SettingsSection title={t('settings.filters.plugin_sections_title', 'Orphaned plugin rules')}>
+          <View style={{ gap: spacing.sm }}>
+            {pluginSections.map((section) => (
+              <View key={section.id} style={styles.ruleRow}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.ruleName} numberOfLines={1}>
+                    {t('settings.filters.plugin_section_label', 'Rules from {id}', { id: section.id })}
+                  </Text>
+                  <Text style={styles.rawBlock} numberOfLines={6}>{section.text}</Text>
+                </View>
+                <Pressable
+                  onPress={() => {
+                    const prev = useFilterStore.getState().pluginSections;
+                    removePluginSection(section.id);
+                    void persist(() => useFilterStore.setState({ pluginSections: prev }));
+                  }}
+                  hitSlop={6}
+                  style={styles.deleteBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('common.remove', 'Remove')}
+                >
+                  <Trash2 size={16} color={c.mutedForeground} />
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        </SettingsSection>
+      )}
 
       <View style={styles.footer}>
         <View style={styles.footerBtns}>
