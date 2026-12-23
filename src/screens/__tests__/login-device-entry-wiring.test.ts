@@ -14,9 +14,31 @@ describe('the way in is the device account (r0008, user decision 2026-12-20: no 
     expect(login).toMatch(/onUseSso=\{SSO_ONLY && OWN_PKCE_SSO \?/);
   });
 
-  it('sends the user to the portal when it has to sign in first, and keeps the sign-in start at the portal', () => {
-    expect(login).toMatch(/needsLibreSignIn\(err\)/);
-    expect(login).toMatch(/await openLibrePortal\(\)/);
+  it('opens the sign-in by itself when one is needed, and never tells the user to go to the portal (user requirement 2026-12-23)', () => {
+    // The entry starts it with nothing pressed, and the button runs the same flow.
+    expect(login).toMatch(/if \(!shouldAutoStart\(\{[\s\S]*?\}\)\) return;\s*noteAutoStarted\(\);\s*void signInWithDeviceAccount\(true\);/);
+    expect(login).toMatch(/onUseLibre=\{\(\) => \{ void signInWithDeviceAccount\(true\); \}\}/);
+    expect(login).toMatch(/loginWithDeviceAccount\(\{ addAccount: isAddMode, signal: attempt\.signal, interactive: onScreen \}\)/);
+    // The old "the portal has been opened; sign in there, then come back" wait is gone, in the code and in the wording.
+    expect(login).not.toMatch(/needs_portal/);
+    for (const lang of ['en', 'ja']) expect(read('locales', 'rn', `${lang}.json`)).not.toMatch(/needs_portal/);
+    // Android never opens the portal app by itself: only iOS, which has no call that answers back.
+    expect(login).toMatch(/needsLibreSignIn\(err\) && !libreSignInAnswersBack\(\)\) \{\s*await openLibrePortal\(\)/);
+  });
+
+  it('comes back by itself: back in front, the portal is asked once without a screen', () => {
+    expect(login).toMatch(/if \(!inFront \|\| !libre \|\| !signInAwaited\(Date\.now\(\)\)\) return;/);
+    expect(login).toMatch(/void signInWithDeviceAccount\(false\);/);
+  });
+
+  it('Android: the request hands this app\'s screen to AccountManager, adds the account when there is none, and maps a refusal', () => {
+    const kt = read('android', 'app', 'src', 'main', 'java', 'com', 'anonymous', 'bulwarkmobile', 'LibreAccountModule.kt');
+    expect(kt).toMatch(/fun getTokenInteractive\(promise: Promise\)/);
+    expect(kt).toMatch(/am\.addAccount\(type, "jmap", null, null, activity, null, null\)\.result/);
+    expect(kt).toMatch(/am\.getAuthToken\(acc, "jmap", android\.os\.Bundle\(\), activity, null, null\)\.result/);
+    expect(kt).toMatch(/OperationCanceledException\) \{\s*promise\.reject\("CANCELLED"/);
+    // The portal is not launched as an app any more (no start_signin, no launcher intent started from here).
+    expect(kt).not.toMatch(/start_signin|startActivity/);
   });
 
   it('shows no password, token, code or server entry in single-entry mode, and says so when there is no account route', () => {

@@ -30,7 +30,8 @@ import {
 import LoginShell from './login/LoginShell';
 import ChooseStep from './login/ChooseStep';
 import { planManagedSignIn, readManagedConfig } from '../lib/managed-config';
-import { isDeviceRouteOpen, isLibreAccountSupported, libreAccountExists, isLibreRetired, libreAccountName, librePortalInstalled, needsLibreSignIn, refreshDeviceRouteState, openLibrePortal } from '../lib/libre-account';
+import { isDeviceRouteOpen, isLibreAccountSupported, isLibreSignInUnfinished, libreAccountExists, isLibreRetired, libreAccountName, librePortalInstalled, libreSignInAnswersBack, needsLibreSignIn, refreshDeviceRouteState, openLibrePortal } from '../lib/libre-account';
+import { RETURN_ANSWER_MS, RETURN_GRACE_MS, noteAutoStarted, noteSignInSent, noteSignedIn, returnedFromSignIn, shouldAutoStart, signInAwaited } from '../lib/device-sign-in';
 import EmailStep from './login/EmailStep';
 import ServerStep from './login/ServerStep';
 import ConfirmStep from './login/ConfirmStep';
@@ -163,9 +164,13 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
       } else if (live) setLibre(null);
     };
     void check();
-    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void check(); });
+    const sub = AppState.addEventListener('change', (st) => {
+      if (live) setInFront(st === 'active');
+      if (st === 'active') void check();
+    });
     return () => { live = false; sub.remove(); };
   }, []);
+  const [inFront, setInFront] = React.useState(() => AppState.currentState === 'active');
   const [scannerVisible, setScannerVisible] = React.useState(false);
   // The webmail a sign-in code is being redeemed at, for the waiting screen
   // (in add mode the server fields still name the signed-in account's host).
@@ -343,6 +348,91 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
     },
     [isAddMode, onLogin],
   );
+
+  // Libre Corp device account. `onScreen`: the user is looking at this sign-in (the button, or the start by itself
+  // below), so a sign-in the portal needs opens at once (Android: through AccountManager, which brings the answer
+  // back here; iOS: the portal app is opened). Without it the portal is only asked, without any screen: that is
+  // the question "is the sign-in that went out done?" when the app is in front again.
+  const deviceSignInRunning = React.useRef<AbortController | null>(null);
+  const signInWithDeviceAccount = React.useCallback(async (onScreen: boolean) => {
+    const attempt = beginAttempt();
+    setBusy('connecting');
+    setNotice(null);
+    const wasAuthenticated = useAuthStore.getState().isAuthenticated;
+    if (onScreen) noteSignInSent(Date.now());
+    deviceSignInRunning.current = attempt;
+    try {
+      await loginWithDeviceAccount({ addAccount: isAddMode, signal: attempt.signal, interactive: onScreen });
+      if (!isLive(attempt)) return;
+      noteSignedIn();
+      finishIfSignedIn(wasAuthenticated);
+    } catch (err) {
+      if (!isLive(attempt) || isSignInCancelled(err)) return;
+      // The portal ended the route: nothing to open there. The entry goes away with the state.
+      if (isLibreRetired(err)) {
+        setNotice({
+          title: t('login.libre.retired_title', 'Device sign-in has ended'),
+          detail: t('login.libre.retired_detail', 'This managed device no longer provides the sign-in for this app. Ask your administrator.'),
+        });
+        return;
+      }
+      if (isLibreSignInUnfinished(err)) {
+        // iOS has no call that opens the sign-in and answers back: the portal app is opened here, and the
+        // sign-in is picked up when this app is in front again (the return effect below).
+        if (onScreen && needsLibreSignIn(err) && !libreSignInAnswersBack()) {
+          await openLibrePortal().catch(() => undefined);
+          return;
+        }
+        // Not finished: one sentence and the button to try again. Nothing reopens by itself.
+        setNotice({
+          title: t('login.libre.unfinished_title', 'The sign-in was not finished'),
+          detail: t('login.libre.unfinished_detail', 'Try again to open the sign-in.'),
+        });
+        return;
+      }
+      setNotice(describeLoginError(err, { serverUrl: libre?.email ?? '', t }));
+    } finally {
+      if (deviceSignInRunning.current === attempt) deviceSignInRunning.current = null;
+      if (endAttempt(attempt)) setBusy(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beginAttempt, endAttempt, finishIfSignedIn, isAddMode, libre?.email, loginWithDeviceAccount, t]);
+
+  // A sign-in is needed and this screen is the only way in: it opens by itself, once (device-sign-in.ts). That
+  // covers the first start (no account in this app), the portal's account having gone or changed, and an account
+  // whose sign-in the server or the portal refused while the app was in use (the screen then comes up with
+  // `reauth`; in the background it waits here until the app is in front).
+  React.useEffect(() => {
+    if (!shouldAutoStart({
+      singleEntry: SSO_ONLY && !OWN_PKCE_SSO,
+      entry: !!libre,
+      idle: step === 'choose' && busy == null && !searching,
+      inFront,
+      addMode: isAddMode,
+      reauthDevice: reauth?.method === 'device' && isDeviceRouteOpen(),
+    })) return;
+    noteAutoStarted();
+    void signInWithDeviceAccount(true);
+  }, [libre, step, busy, searching, inFront, isAddMode, reauth, signInWithDeviceAccount]);
+
+  // Back in front while a sign-in that went out is awaited: ask the portal once, without a screen. Done there
+  // means signed in here, with nothing to press. The answer of the call that opened the sign-in may be on its way
+  // too (the portal reports back through AccountManager); this covers the cases where none comes: the browser was
+  // only closed, the portal is an older one, or its process was lost meanwhile.
+  React.useEffect(() => {
+    if (!inFront || !libre || !signInAwaited(Date.now())) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const ask = (waited: boolean) => {
+      if (AppState.currentState !== 'active' || !returnedFromSignIn(Date.now())) return;
+      if (useAuthStore.getState().isAuthenticated && !isAddMode) return;
+      // The call that opened the sign-in is still running: its answer is probably arriving. Give it one more
+      // moment before asking in its place (asking aborts it).
+      if (deviceSignInRunning.current && !waited) { timer = setTimeout(() => ask(true), RETURN_ANSWER_MS); return; }
+      void signInWithDeviceAccount(false);
+    };
+    timer = setTimeout(() => ask(false), RETURN_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [inFront, libre, isAddMode, signInWithDeviceAccount]);
 
   // Organisation configuration (MDM): applied once, on a fresh sign-in only.
   const managedApplied = React.useRef(false);
@@ -753,39 +843,7 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
                 if (endAttempt(attempt)) setBusy(null);
               }
             } : undefined}
-            onUseLibre={async () => {
-              if (libre?.mode === 'portal') { await openLibrePortal().catch(() => undefined); return; }
-              const attempt = beginAttempt();
-              setBusy('connecting');
-              const wasAuthenticated = useAuthStore.getState().isAuthenticated;
-              try {
-                await loginWithDeviceAccount({ addAccount: isAddMode, signal: attempt.signal });
-                if (!isLive(attempt)) return;
-                finishIfSignedIn(wasAuthenticated);
-              } catch (err) {
-                if (!isLive(attempt) || isSignInCancelled(err)) return;
-                // The portal ended the route: nothing to open there. The entry goes away with the state.
-                if (isLibreRetired(err)) {
-                  setNotice({
-                    title: t('login.libre.retired_title', 'Device sign-in has ended'),
-                    detail: t('login.libre.retired_detail', 'This managed device no longer provides the sign-in for this app. Ask your administrator.'),
-                  });
-                  return;
-                }
-                // The portal wants its own sign-in first: take the user there, with the reason in words.
-                if (needsLibreSignIn(err)) {
-                  await openLibrePortal().catch(() => undefined);
-                  setNotice({
-                    title: t('login.libre.needs_portal_title', 'Sign in at the Libre Corp portal'),
-                    detail: t('login.libre.needs_portal_detail', 'The portal needs you to sign in. It has been opened; sign in there, then come back to this app.'),
-                  });
-                  return;
-                }
-                setNotice(describeLoginError(err, { serverUrl: libre?.email ?? '', t }));
-              } finally {
-                if (endAttempt(attempt)) setBusy(null);
-              }
-            }}
+            onUseLibre={() => { void signInWithDeviceAccount(true); }}
             onUseKnownServer={(url) => {
               setServerUrl(url);
               setServerInput(url);

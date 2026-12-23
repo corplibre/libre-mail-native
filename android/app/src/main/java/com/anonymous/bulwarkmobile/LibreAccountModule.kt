@@ -1,7 +1,6 @@
 package com.anonymous.bulwarkmobile
 
 import android.accounts.AccountManager
-import android.content.Intent
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -42,15 +41,6 @@ class LibreAccountModule(private val ctx: ReactApplicationContext) : ReactContex
         promise.resolve(ctx.packageManager.getLaunchIntentForPackage(portalPackage) != null)
     }
 
-    @ReactMethod
-    fun openPortal(promise: Promise) {
-        val i = ctx.packageManager.getLaunchIntentForPackage(portalPackage)
-        if (i == null) { promise.reject("NO_PORTAL", "portal not installed"); return }
-        i.putExtra("start_signin", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ctx.startActivity(i)
-        promise.resolve(true)
-    }
-
     /** force=true drops the cached token first so the portal renews it (used after a 401). */
     @ReactMethod
     fun getToken(force: Boolean, promise: Promise) = fetchToken(force, null, promise)
@@ -61,6 +51,50 @@ class LibreAccountModule(private val ctx: ReactApplicationContext) : ReactContex
      */
     @ReactMethod
     fun getTokenAfterRejected(rejected: String, promise: Promise) = fetchToken(true, rejected, promise)
+
+    /**
+     * The sign-in the user sees (the entry of this app, and "sign in again"): AccountManager is handed this app's
+     * activity, so when the portal answers with its sign-in intent (KEY_INTENT) the system opens it at once, and with
+     * no account yet it runs the portal's addAccount the same way. Nothing here names the portal's screens. The
+     * portal's sign-in runs in the browser and reports back through the authenticator response; its answer carries
+     * the account, not the token, so the token is asked for once more without a screen.
+     * CANCELLED: the portal reported that the sign-in did not finish. A browser that was only closed reports
+     * nothing: the promise then stays open, and JS asks again without a screen when the app is in front again.
+     */
+    @ReactMethod
+    fun getTokenInteractive(promise: Promise) {
+        val activity = ctx.currentActivity
+        if (activity == null) { promise.reject("NO_ACTIVITY", "not in front"); return }
+        Thread {
+            try {
+                val am = AccountManager.get(ctx)
+                var acc = am.getAccountsByType(type).firstOrNull()
+                if (acc == null) {
+                    am.addAccount(type, "jmap", null, null, activity, null, null).result
+                    acc = am.getAccountsByType(type).firstOrNull()
+                    if (acc == null) { promise.reject("CANCELLED", "no Libre Corp account was added"); return@Thread }
+                }
+                val b = am.getAuthToken(acc, "jmap", android.os.Bundle(), activity, null, null).result
+                if (b.getString(AccountManager.KEY_AUTHTOKEN) != null) resolveToken(acc.name, b, promise)
+                else fetchToken(false, null, promise)
+            } catch (e: android.accounts.OperationCanceledException) {
+                promise.reject("CANCELLED", "the sign-in was not finished")
+            } catch (e: java.io.IOException) {
+                promise.reject("TRANSIENT", e.message ?: e.toString())
+            } catch (e: Throwable) { promise.reject("TOKEN_FAILED", e.message ?: e.toString()) }
+        }.start()
+    }
+
+    private fun resolveToken(email: String, b: android.os.Bundle, promise: Promise) {
+        val services = b.getString("services") ?: "{}"
+        val jmap = try { JSONObject(services).optJSONObject("jmap")?.optString("url") } catch (e: Throwable) { null }
+        val out = Arguments.createMap()
+        out.putString("token", b.getString(AccountManager.KEY_AUTHTOKEN))
+        out.putString("email", email)
+        out.putString("jmapUrl", jmap ?: "")
+        out.putDouble("expiresAt", b.getLong("expiresAt", 0L).toDouble())
+        promise.resolve(out)
+    }
 
     // Error codes. NOT FINAL: the portal's own contract (which codes it puts in the bundle, how it says "route
     // paused" or "not allowed") is being settled by cc-mdm-poc (P1-P3). What can be told apart today:
@@ -86,14 +120,7 @@ class LibreAccountModule(private val ctx: ReactApplicationContext) : ReactContex
                     promise.reject(code, err ?: "no token")
                     return@Thread
                 }
-                val services = b.getString("services") ?: "{}"
-                val jmap = try { JSONObject(services).optJSONObject("jmap")?.optString("url") } catch (e: Throwable) { null }
-                val out = Arguments.createMap()
-                out.putString("token", token)
-                out.putString("email", acc.name)
-                out.putString("jmapUrl", jmap ?: "")
-                out.putDouble("expiresAt", b.getLong("expiresAt", 0L).toDouble())
-                promise.resolve(out)
+                resolveToken(acc.name, b, promise)
             } catch (e: java.io.IOException) {
                 promise.reject("TRANSIENT", e.message ?: e.toString())
             } catch (e: Throwable) { promise.reject("TOKEN_FAILED", e.message ?: e.toString()) }
