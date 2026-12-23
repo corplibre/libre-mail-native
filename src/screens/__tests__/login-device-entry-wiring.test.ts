@@ -35,7 +35,7 @@ describe('the way in is the device account (r0008, user decision 2026-12-20: no 
     const kt = read('android', 'app', 'src', 'main', 'java', 'com', 'anonymous', 'bulwarkmobile', 'LibreAccountModule.kt');
     expect(kt).toMatch(/fun getTokenInteractive\(promise: Promise\)/);
     expect(kt).toMatch(/am\.addAccount\(type, "jmap", null, null, activity, null, null\)\.result/);
-    expect(kt).toMatch(/am\.getAuthToken\(acc, "jmap", android\.os\.Bundle\(\), activity, null, null\)\.result/);
+    expect(kt).toMatch(/am\.getAuthToken\(acc, "jmap", opts, activity, null, null\)\.result/);
     expect(kt).toMatch(/OperationCanceledException\) \{\s*promise\.reject\("CANCELLED"/);
     // The portal is not launched as an app any more (no start_signin, no launcher intent started from here).
     expect(kt).not.toMatch(/start_signin|startActivity/);
@@ -59,5 +59,12 @@ describe('the way in is the device account (r0008, user decision 2026-12-20: no 
     expect(kt).toMatch(/am\.invalidateAuthToken\(type, rejected\)/);
     expect(kt).toMatch(/fun getTokenAfterRejected\(rejected: String, promise: Promise\)/);
     expect(kt).toMatch(/ERROR_CODE_NETWORK_ERROR\) "TRANSIENT"/);
+  });
+
+  it('the sign-in on screen asks an existing account to renew, so a kept copy of a refused token is not lent again', () => {
+    const kt = read('android', 'app', 'src', 'main', 'java', 'com', 'anonymous', 'bulwarkmobile', 'LibreAccountModule.kt');
+    const body = kt.slice(kt.indexOf('fun getTokenInteractive'), kt.indexOf('private fun resolveToken'));
+    expect(body).toMatch(/\} else opts\.putBoolean\("force_refresh", true\)/);
+    expect(body).toMatch(/am\.getAuthToken\(acc, "jmap", opts, activity, null, null\)/);
   });
 });
