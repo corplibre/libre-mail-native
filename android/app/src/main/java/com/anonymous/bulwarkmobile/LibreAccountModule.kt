@@ -60,6 +60,9 @@ class LibreAccountModule(private val ctx: ReactApplicationContext) : ReactContex
      * the account, not the token, so the token is asked for once more without a screen.
      * CANCELLED: the portal reported that the sign-in did not finish. A browser that was only closed reports
      * nothing: the promise then stays open, and JS asks again without a screen when the app is in front again.
+     * With an account already there the portal is asked to renew (force_refresh): it keeps its copy of the access
+     * token until that expires, and without this it lends that copy again, after the grant is gone and the server
+     * has refused it, and no sign-in ever opens (seen on redroid, 2026-12-23). Right after addAccount the copy is new.
      */
     @ReactMethod
     fun getTokenInteractive(promise: Promise) {
@@ -69,12 +72,13 @@ class LibreAccountModule(private val ctx: ReactApplicationContext) : ReactContex
             try {
                 val am = AccountManager.get(ctx)
                 var acc = am.getAccountsByType(type).firstOrNull()
+                val opts = android.os.Bundle()
                 if (acc == null) {
                     am.addAccount(type, "jmap", null, null, activity, null, null).result
                     acc = am.getAccountsByType(type).firstOrNull()
                     if (acc == null) { promise.reject("CANCELLED", "no Libre Corp account was added"); return@Thread }
-                }
-                val b = am.getAuthToken(acc, "jmap", android.os.Bundle(), activity, null, null).result
+                } else opts.putBoolean("force_refresh", true)
+                val b = am.getAuthToken(acc, "jmap", opts, activity, null, null).result
                 if (b.getString(AccountManager.KEY_AUTHTOKEN) != null) resolveToken(acc.name, b, promise)
                 else fetchToken(false, null, promise)
             } catch (e: android.accounts.OperationCanceledException) {
