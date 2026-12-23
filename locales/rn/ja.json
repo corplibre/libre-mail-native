@@ -796,14 +796,14 @@
     "libre": {
       "continue_desc": "この端末の Libre Corp アカウントを使います。パスワードは不要です。",
       "continue_title": "{email} で続ける",
-      "needs_portal_detail": "ポータルでのサインインが必要です。ポータルを開きました。そちらでサインインしてから、このアプリに戻ってください。",
-      "needs_portal_title": "Libre Corp ポータルでサインインしてください",
-      "portal_desc": "Libre Corp ポータルを開いて、全アプリ共通のサインインをします。",
+      "portal_desc": "Libre Corp のサインイン画面を開きます。済むとこのアプリに戻ります。",
       "portal_title": "Libre Corp でサインイン",
       "retired_detail": "この管理対象の端末は、このアプリのサインインを提供しなくなりました。管理者に確認してください。",
       "retired_title": "端末のサインインは終了しました",
       "unavailable_detail": "メールのサインインは、この端末の Libre Corp ポータルアプリ（管理端末では仕事用プロファイル側）を通して行います。ポータルを入れて開き、そちらでサインインしてから戻ってください。",
-      "unavailable_title": "この端末に Libre Corp アカウントがありません"
+      "unavailable_title": "この端末に Libre Corp アカウントがありません",
+      "unfinished_detail": "もう一度お試しください。サインイン画面を開きます。",
+      "unfinished_title": "サインインを完了できませんでした"
     }
   },
   "offline": {

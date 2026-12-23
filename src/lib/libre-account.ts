@@ -23,8 +23,14 @@ interface Native {
   accountExists(): Promise<boolean>;
   accountName(): Promise<string | null>;
   portalInstalled(): Promise<boolean>;
-  openPortal(): Promise<boolean>;
+  /** iOS only: the portal app is opened by its link. Android goes through getTokenInteractive. */
+  openPortal?(): Promise<boolean>;
   getToken(force: boolean): Promise<LibreToken>;
+  /**
+   * Android: the same request with this app's screen handed to AccountManager, so the portal's sign-in opens at
+   * once when it is needed (and its addAccount when there is no account yet), and the answer comes back here.
+   */
+  getTokenInteractive?(): Promise<LibreToken>;
   /** Android: invalidate the token the server refused, then ask the portal once more (AccountManager.invalidateAuthToken). */
   getTokenAfterRejected?(rejected: string): Promise<LibreToken>;
   /** iOS: the route state the portal published (OPEN / DRAINING / CLOSED). Android has none yet. */
@@ -88,7 +94,15 @@ export const isLibreTransient = (err: unknown): boolean => {
   const code = (err as { code?: unknown } | null)?.code;
   return code === 'TRANSIENT' || code === 'TOKEN_FAILED' || code === 'TOKEN_EXPIRED';
 };
-export const openLibrePortal = async (): Promise<void> => { await native()?.openPortal(); };
+/** The sign-in was started and did not finish (the portal said so, or the user came back without it). */
+export const isLibreSignInUnfinished = (err: unknown): boolean => {
+  const code = (err as { code?: unknown } | null)?.code;
+  return code === 'CANCELLED' || code === 'NO_ACTIVITY' || needsLibreSignIn(err);
+};
+/** iOS: open the portal app at its sign-in. (Android never opens the portal by itself: see getLibreTokenInteractive.) */
+export const openLibrePortal = async (): Promise<void> => { await native()?.openPortal?.(); };
+/** Whether a needed sign-in opens by itself and answers back here (Android), or the portal app has to be opened (iOS). */
+export const libreSignInAnswersBack = (): boolean => typeof native()?.getTokenInteractive === 'function';
 
 /**
  * force: the token the server refused (401). `rejected` is that token: the portal's cached copy is invalidated
@@ -106,6 +120,24 @@ export async function getLibreToken(force = false, rejected?: string): Promise<L
     if (lt?.libreState === 'deprecating') apply('DRAINING');
     else if (lt?.libreState === 'ok') apply('OPEN');
     return lt;
+  } catch (err) {
+    if (isLibreRetired(err)) apply('CLOSED');
+    throw err;
+  }
+}
+
+/**
+ * The token for a sign-in the user is looking at: when the portal has to sign in first, its sign-in screen opens
+ * by itself and the token comes back once it is done. Where the platform has no such call (iOS) this is the plain
+ * request, and the caller opens the portal when it says NEEDS_SIGNIN.
+ */
+export async function getLibreTokenInteractive(): Promise<LibreToken> {
+  await refreshDeviceRouteState();
+  const module = native();
+  if (!module) throw Object.assign(new Error('The Libre Corp device account is not in use. Sign in again.'), { code: 'NEEDS_SIGNIN' });
+  if (!module.getTokenInteractive) return getLibreToken(false);
+  try {
+    return await module.getTokenInteractive();
   } catch (err) {
     if (isLibreRetired(err)) apply('CLOSED');
     throw err;

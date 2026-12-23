@@ -1,4 +1,5 @@
 import { isDeviceRouteOpen, readLibreAccountName, refreshDeviceRouteState } from '../lib/libre-account';
+import { noteSignedOutByDevice, noteSignedOutHere } from '../lib/device-sign-in';
 import { forgetCachedIdentities } from '../lib/identity-cache';
 import { clearRescuedDrafts } from '../lib/compose-rescue';
 import { clearAppCookies } from '../lib/app-cookies';
@@ -415,6 +416,8 @@ export interface SignInOptions {
    * pairing), kept on the account for its organisation policy.
    */
   webmailUrl?: string;
+  /** Device account: the sign-in is on screen, so one the portal needs opens by itself (see device-sign-in.ts). */
+  interactive?: boolean;
 }
 
 interface SignedIn {
@@ -836,7 +839,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       await signIn(set, get, opts, async () => {
-        const { session, username, accountId, serverUrl } = await jmapClient.connectWithDeviceAccount();
+        const { session, username, accountId, serverUrl } = await jmapClient.connectWithDeviceAccount({ interactive: opts?.interactive });
         return { session, serverUrl, username, accountId };
       });
     } catch (err) {
@@ -849,7 +852,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!get().isAuthenticated || !jmapClient.usesDeviceAccount) return;
     await refreshDeviceRouteState();
     const name = await readLibreAccountName();
-    if (name !== undefined && name !== jmapClient.deviceAccountEmail) await get().logout();
+    if (name !== undefined && name !== jmapClient.deviceAccountEmail) {
+      await get().logout();
+      // Not the user's sign-out: the device needs a sign-in, and the entry opens it.
+      noteSignedOutByDevice();
+    }
   },
 
   loginWithToken: async (serverUrl, typedToken, opts) => {
@@ -1040,6 +1047,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // Android account while the credentials are still here. When changes
     // could not be uploaded the user is asked, and may stay signed in.
     if (currentId && !(await releaseDeviceSyncBeforeSignOut([currentId]))) return;
+    // The user's own sign-out: the entry does not sign in again by itself (device-sign-in.ts).
+    noteSignedOutHere();
 
     // Best-effort: revoke this account's JMAP PushSubscription and drop its
     // relay mapping before we lose credentials. Other logged-in accounts'

@@ -1,4 +1,4 @@
-import { getLibreToken, isLibreRetired, needsLibreSignIn } from '../lib/libre-account';
+import { getLibreToken, getLibreTokenInteractive, isLibreRetired, needsLibreSignIn } from '../lib/libre-account';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {
@@ -462,9 +462,10 @@ export class JMAPClient {
    * Sign in with the Libre Corp device account: the portal app (owner of the
    * account) hands over an access token and the JMAP URL it discovered. No
    * refresh token is held here; renewal goes back to the portal.
+   * `interactive`: the user is looking at this sign-in, so a sign-in the portal needs opens by itself.
    */
-  async connectWithDeviceAccount(): Promise<{ session: JMAPSession; username: string; accountId: string; serverUrl: string }> {
-    const lt = await getLibreToken(false);
+  async connectWithDeviceAccount(opts: { interactive?: boolean } = {}): Promise<{ session: JMAPSession; username: string; accountId: string; serverUrl: string }> {
+    const lt = opts.interactive ? await getLibreTokenInteractive() : await getLibreToken(false);
     if (!lt.jmapUrl) throw new Error('The portal has not discovered a mail server yet');
     const res = await this.connectWithToken(lt.jmapUrl, lt.token);
     const creds: StoredCredentials = { ...this.credentials!, deviceAccount: true, deviceAccountEmail: lt.email, expiresAt: lt.expiresAt || undefined };
