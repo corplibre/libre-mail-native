@@ -31,7 +31,7 @@ import LoginShell from './login/LoginShell';
 import ChooseStep from './login/ChooseStep';
 import { planManagedSignIn, readManagedConfig } from '../lib/managed-config';
 import { isDeviceRouteOpen, isLibreAccountSupported, isLibreSignInUnfinished, libreAccountExists, isLibreRetired, libreAccountName, librePortalInstalled, libreSignInAnswersBack, needsLibreSignIn, refreshDeviceRouteState, openLibrePortal } from '../lib/libre-account';
-import { RETURN_ANSWER_MS, RETURN_GRACE_MS, noteAutoStarted, noteSignInSent, noteSignedIn, returnedFromSignIn, shouldAutoStart, signInAwaited } from '../lib/device-sign-in';
+import { RETURN_ANSWER_MS, RETURN_GRACE_MS, noteAutoStarted, noteSignInSent, noteSignedIn, lentTokenRefused, returnedFromSignIn, shouldAutoStart, signInAwaited } from '../lib/device-sign-in';
 import EmailStep from './login/EmailStep';
 import ServerStep from './login/ServerStep';
 import ConfirmStep from './login/ConfirmStep';
@@ -376,7 +376,7 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
         });
         return;
       }
-      if (isLibreSignInUnfinished(err)) {
+      if (isLibreSignInUnfinished(err) || lentTokenRefused(err)) {
         // iOS has no call that opens the sign-in and answers back: the portal app is opened here, and the
         // sign-in is picked up when this app is in front again (the return effect below).
         if (onScreen && needsLibreSignIn(err) && !libreSignInAnswersBack()) {
@@ -817,6 +817,8 @@ export default function LoginScreen({ onLogin, isAddMode = false, onCancel }: Lo
         <LoginShell {...shellProps} centered showFooter>
           <ChooseStep
             isAddMode={isAddMode}
+            // Signing in again to an account this app already has: not "add another account".
+            heading={reauth ? t('login.mobile.reauth_title', 'Sign in again') : undefined}
             accounts={accounts}
             knownServerUrls={isAddMode ? addServerUrls : []}
             notice={chooseNotice}
