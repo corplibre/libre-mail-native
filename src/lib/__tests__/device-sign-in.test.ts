@@ -71,3 +71,14 @@ describe('a sign-in that went to the browser is picked up when the app is in fro
     expect(signInAwaited(2001)).toBe(false);
   });
 });
+
+describe('the server refuses the token the portal lent', () => {
+  it('is told apart from other failures, by name or by message', async () => {
+    const { lentTokenRefused } = await import('../device-sign-in');
+    expect(lentTokenRefused(Object.assign(new Error('Invalid access token'), { name: 'InvalidTokenError' }))).toBe(true);
+    expect(lentTokenRefused(new Error('Invalid access token'))).toBe(true);
+    expect(lentTokenRefused(new Error('Network request failed'))).toBe(false);
+    expect(lentTokenRefused(Object.assign(new Error('sign in again in the portal'), { code: 'NEEDS_SIGNIN' }))).toBe(false);
+    expect(lentTokenRefused(null)).toBe(false);
+  });
+});

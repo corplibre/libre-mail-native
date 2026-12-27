@@ -62,4 +62,15 @@ export const noteSignedOutHere = (): void => { signedOutHere = true; awaitedSinc
 /** The sign-out came from the device (the portal's account went away or changed), not from the user here: a sign-in is needed and opens. */
 export const noteSignedOutByDevice = (): void => { signedOutHere = false; autoStarted = false; };
 
+/**
+ * The mail server refused the token the portal lent (InvalidTokenError). The portal may still hold a copy that has not
+ * expired while the server no longer takes it; asked without a screen it lends that copy again. For the person this
+ * is a sign-in that is not finished (the "try again" button asks the portal to renew, and opens the sign-in when it
+ * cannot): not the text for an access token they pasted, which they never did.
+ */
+export const lentTokenRefused = (err: unknown): boolean => {
+  const e = err as { name?: unknown; message?: unknown } | null;
+  return e?.name === 'InvalidTokenError' || (typeof e?.message === 'string' && e.message.toLowerCase().includes('invalid access token'));
+};
+
 export function __resetDeviceSignInForTests(): void { autoStarted = false; signedOutHere = false; awaitedSince = null; }

@@ -67,4 +67,13 @@ describe('the way in is the device account (r0008, user decision 2026-12-20: no 
     expect(body).toMatch(/\} else opts\.putBoolean\("force_refresh", true\)/);
     expect(body).toMatch(/am\.getAuthToken\(acc, "jmap", opts, activity, null, null\)/);
   });
+
+  it('a lent token the server refuses reads as a sign-in that is not finished, under "Sign in again" (redroid 2026-12-27)', () => {
+    // Not the text for a pasted access token, and not "Add another account".
+    const flow = login.slice(login.indexOf('const signInWithDeviceAccount'), login.indexOf('// A sign-in is needed and this screen is the only way in'));
+    expect(flow).toMatch(/if \(isLibreSignInUnfinished\(err\) \|\| lentTokenRefused\(err\)\) \{/);
+    expect(flow.indexOf('lentTokenRefused(err)')).toBeLessThan(flow.indexOf('describeLoginError(err'));
+    expect(login).toMatch(/heading=\{reauth \? t\('login\.mobile\.reauth_title', 'Sign in again'\) : undefined\}/);
+    expect(choose).toMatch(/\{heading \?\? t\('login\.mobile\.add_title', 'Add another account'\)\}/);
+  });
 });

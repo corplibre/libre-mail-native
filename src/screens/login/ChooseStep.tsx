@@ -15,6 +15,8 @@ const LOGO = require('../../../assets/logos/mail.png');
 
 interface ChooseStepProps {
   isAddMode: boolean;
+  /** Add mode only: the heading in place of "Add another account" (a new sign-in to an account already here). */
+  heading?: string;
   accounts: AccountEntry[];
   /**
    * The servers of the signed-in accounts, the active one first, each
@@ -47,6 +49,7 @@ function initialsOf(account: AccountEntry): string {
  */
 export default function ChooseStep({
   isAddMode,
+  heading,
   accounts,
   knownServerUrls,
   onScan,
@@ -71,7 +74,7 @@ export default function ChooseStep({
     <View style={styles.root}>
       {isAddMode ? (
         <View style={styles.addHeading}>
-          <Text style={styles.title}>{t('login.mobile.add_title', 'Add another account')}</Text>
+          <Text style={styles.title}>{heading ?? t('login.mobile.add_title', 'Add another account')}</Text>
         </View>
       ) : (
         <View style={styles.branding}>
