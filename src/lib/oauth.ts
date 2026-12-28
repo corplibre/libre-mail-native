@@ -39,6 +39,10 @@ export interface OAuthTokens {
   // Authorization-server issuer recorded at sign-in so rediscovered logout or
   // revocation endpoints are only used when they still belong to the same issuer.
   issuer?: string;
+  // The client id is one the admin set up (typed by the user or named by Lite's
+  // page), not one the app registered: the provider doesn't have the app's
+  // logout redirect URI on file for it (oauth-native buildEndSessionUrl).
+  adminClient?: boolean;
 }
 
 export type HandoffResult =
@@ -195,8 +199,8 @@ async function isTrustedHandoffEndpoint(
           signal: controller.signal,
           timeoutMs: 8000,
         });
-        // The native client-certificate bridge omits the final URL. Without
-        // transport evidence of its destination, external-IdP trust must fail.
+        // The answer has to come from the address that was asked: one from
+        // anywhere else, or that doesn't say, is no ground for trust.
         if (!response.ok || response.url !== url || response.redirected) {
           throw new Error('Untrusted metadata response');
         }

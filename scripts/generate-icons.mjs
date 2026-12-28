@@ -181,6 +181,7 @@ export const MAP = {
   Plane: 'plane',
   PlugConnected: 'plug-connected',
   Plus: 'plus',
+  Printer: 'printer',
   QrCode: 'qrcode',
   Quote: 'quote',
   Redo2: 'arrow-forward',
