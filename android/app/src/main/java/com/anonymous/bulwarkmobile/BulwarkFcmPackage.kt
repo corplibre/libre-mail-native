@@ -16,6 +16,7 @@ class BulwarkFcmPackage : ReactPackage {
             add(BulwarkDeviceSyncModule(reactContext))
             add(BulwarkWidgetsModule(reactContext))
             add(BulwarkPdfModule(reactContext))
+            add(BulwarkFilesModule(reactContext))
             add(BulwarkBuildModule(reactContext))
             add(RexAppsModule(reactContext))
             add(BulwarkPointerModule(reactContext))
@@ -23,6 +24,7 @@ class BulwarkFcmPackage : ReactPackage {
             add(ManagedConfigModule(reactContext))
             add(BulwarkWebViewModule(reactContext))
             add(BulwarkAppLockModule(reactContext))
+            add(BulwarkAlarmsModule(reactContext))
             // The bridge registers React Native's own module under this name.
             if (ReactNativeNewArchitectureFeatureFlags.enableBridgelessArchitecture()) {
                 add(BulwarkHeadlessJsTaskSupportModule(reactContext))

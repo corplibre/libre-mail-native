@@ -18,6 +18,8 @@ import UserNotifications
 final class NotificationService: UNNotificationServiceExtension {
   private var contentHandler: ((UNNotificationContent) -> Void)?
   private var placeholder: UNMutableNotificationContent?
+  /// As the relay sent it, for an account that signed out meanwhile.
+  private var relayed: UNMutableNotificationContent?
   private var work: Task<Void, Never>?
 
   override func didReceive(
@@ -34,9 +36,10 @@ final class NotificationService: UNNotificationServiceExtension {
     // bundle, so the placeholder plays it too.
     content.sound = UNNotificationSound(named: UNNotificationSoundName("involved_notification.wav"))
     placeholder = content
+    relayed = content.mutableCopy() as? UNMutableNotificationContent
     let push = request.content.userInfo["body"] as? [String: Any]
     work = Task { [weak self] in
-      let enriched = await NotificationService.enrich(content, push: push)
+      let enriched = await NotificationService.enrich(content, push: push, identifier: request.identifier)
       // A timeout from here on shows what was fetched.
       self?.placeholder = enriched
       // Keep the account's subscription alive (PushRenewal.swift). Does
@@ -55,17 +58,47 @@ final class NotificationService: UNNotificationServiceExtension {
     finish(placeholder)
   }
 
+  /// Every way to deliver ends here, and here it is checked whether the
+  /// account is still signed in: the lookup and the renewal take time.
   private func finish(_ content: UNNotificationContent?) {
     guard let handler = contentHandler, let content else { return }
     contentHandler = nil
+    if let relayed, NotificationService.isSignedOut(content) {
+      pushLog.info("the account was signed out meanwhile")
+      relayed.sound = content.sound
+      if #available(iOS 15.0, *) {
+        relayed.interruptionLevel = content.interruptionLevel
+      }
+      handler(relayed)
+      return
+    }
     handler(content)
+  }
+
+  /// Whether the login enrich named in the notification has no shared entry
+  /// any more. The app removes that when the account is signed out.
+  static func isSignedOut(_ content: UNNotificationContent) -> Bool {
+    guard let body = content.userInfo["body"] as? [String: Any],
+          let login = body["login"] as? String,
+          let accountId = body["accountId"] as? String else { return false }
+    let account = SharedKeychain.readJSON("bulwark_push_account__\(sanitize(accountId))")
+    return account?["credentialsKey"] as? String != login
   }
 
   static func sanitize(_ id: String) -> String {
     SharedKeychain.keyPart(id)
   }
 
-  static func enrich(_ content: UNMutableNotificationContent, push: [String: Any]?) async -> UNMutableNotificationContent {
+  static func enrich(_ content: UNMutableNotificationContent, push: [String: Any]?, identifier: String) async -> UNMutableNotificationContent {
+    // First of all: quiet hours hold for every notification, also for one
+    // that shows no message.
+    let settings = SharedKeychain.readJSON("bulwark_push_settings") ?? [:]
+    if isQuietNow(settings) {
+      content.sound = nil
+      if #available(iOS 15.0, *) {
+        content.interruptionLevel = .passive
+      }
+    }
     guard let push, let accountId = push["accountId"] as? String, !accountId.isEmpty else {
       pushLog.error("push without an account id")
       return content
@@ -85,6 +118,14 @@ final class NotificationService: UNNotificationServiceExtension {
       pushLog.error("push label does not fit the shared account for \(accountId, privacy: .public)")
       return content
     }
+    // Names the login the notification is of, which the JMAP account id
+    // doesn't when two servers use the same one: the app takes the
+    // notifications of a login that is signed out away by it
+    // (src/lib/mail-notifications.ts). It also reads userInfo.body when the
+    // notification is tapped.
+    var body = push
+    body["login"] = credentialsKey
+    content.userInfo["body"] = body
     // The login's organisation wants notifications that say only that there
     // is new mail (organisation.devices.pushWithoutContent; the app sets the
     // flag from its policy). The relay's placeholder stays, nothing is
@@ -98,7 +139,6 @@ final class NotificationService: UNNotificationServiceExtension {
       return content
     }
     let emailIds = push["emailIds"] as? [String] ?? []
-    let settings = SharedKeychain.readJSON("bulwark_push_settings") ?? [:]
     let strings = settings["strings"] as? [String: String] ?? [:]
     let appLocked = UserDefaults.standard.bool(forKey: "bulwark_app_lock_enabled") || (settings["appLockEnabled"] as? Bool == true)
     if appLocked {
@@ -106,17 +146,9 @@ final class NotificationService: UNNotificationServiceExtension {
       content.threadIdentifier = accountId
       return content
     }
-    if isQuietNow(settings) {
-      content.sound = nil
-      if #available(iOS 15.0, *) {
-        content.interruptionLevel = .passive
-      }
-    }
     let showCodes = settings["showVerificationCodes"] as? Bool ?? true
 
     content.threadIdentifier = accountId
-    // The app reads userInfo.body when the notification is tapped.
-    var body = push
 
     do {
       let authorization = try await Jmap.authorization(credentialsKey: credentialsKey)
@@ -124,10 +156,22 @@ final class NotificationService: UNNotificationServiceExtension {
       let result = lookUp
         ? try await Jmap.fetchNewestUnread(apiUrl: apiUrl, accountId: accountId, authorization: authorization, limit: NewMail.queryLimit)
         : try await Jmap.fetch(apiUrl: apiUrl, accountId: accountId, emailIds: emailIds, authorization: authorization)
-      let shown = NewMail.claim(result.emails, key: "\(credentialsKey)/\(accountId)", lookUp: lookUp, now: Date())
+      let claim = NewMail.claimed(result.emails, key: "\(credentialsKey)/\(accountId)", lookUp: lookUp, now: Date())
+      let shown = claim.shown
       pushLog.info("fetched \(result.emails.count, privacy: .public) of \(emailIds.count, privacy: .public) messages, \(shown.count, privacy: .public) new, lookup \(lookUp, privacy: .public)")
 
-      if let first = shown.first {
+      // The server's second push for a message an earlier one has just shown
+      // (#261). iOS shows every push, so this one takes that notification's
+      // place without ringing or a banner.
+      if let repeated = claim.repeated {
+        content.sound = nil
+        if #available(iOS 15.0, *) {
+          content.interruptionLevel = .passive
+        }
+        await removeDelivered(emailId: repeated.id, accountId: accountId, except: identifier)
+      }
+
+      if let first = shown.first ?? claim.repeated {
         content.title = first.sender
         content.subtitle = first.subject.isEmpty ? (strings["noSubject"] ?? "(no subject)") : first.subject
         content.body = first.preview
@@ -196,6 +240,22 @@ final class NotificationService: UNNotificationServiceExtension {
           let h = Int(parts[0]), let m = Int(parts[1]),
           (0...23).contains(h), (0...59).contains(m) else { return nil }
     return h * 60 + m
+  }
+
+  /// Removes the delivered notifications that show one message. Not the one
+  /// with this push's own identifier (the relay's apns-collapse-id): iOS
+  /// replaces that itself, and removing it could take the new one along.
+  static func removeDelivered(emailId: String, accountId: String, except identifier: String) async {
+    let center = UNUserNotificationCenter.current()
+    let ids = await center.deliveredNotifications()
+      .filter {
+        let body = $0.request.content.userInfo["body"] as? [String: Any]
+        return $0.request.identifier != identifier && body?["emailId"] as? String == emailId && body?["accountId"] as? String == accountId
+      }
+      .map { $0.request.identifier }
+    if !ids.isEmpty {
+      center.removeDeliveredNotifications(withIdentifiers: ids)
+    }
   }
 
   /// Removes the delivered notifications of one thread (an account's mail).
