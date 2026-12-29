@@ -55,7 +55,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 20
+          node-version: 22
 
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
@@ -70,7 +70,7 @@ jobs:
           packages: platform-tools
 
       - name: Install JS dependencies
-        run: npm ci
+        run: corepack enable && pnpm install --frozen-lockfile
 
       # Checks the password and alias before the long build, and refuses a
       # debug key that was uploaded as the release key by mistake.
@@ -329,7 +329,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 20
+          node-version: 22
 
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
@@ -341,7 +341,7 @@ jobs:
           packages: platform-tools
 
       - name: Install JS dependencies
-        run: npm ci
+        run: corepack enable && pnpm install --frozen-lockfile
 
       - name: Decode and check the upload key
         id: key

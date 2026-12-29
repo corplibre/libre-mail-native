@@ -109,8 +109,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 20
-          cache: npm
+          node-version: 22
 
       - name: Show toolchain versions
         run: |
@@ -123,11 +122,11 @@ jobs:
           path: |
             ~/Library/Caches/CocoaPods
             ~/.cocoapods/repos
-          key: pods-${{ runner.os }}-xcode27-${{ hashFiles('package-lock.json') }}
+          key: pods-${{ runner.os }}-xcode27-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: pods-${{ runner.os }}-xcode27-
 
       - name: Install JS dependencies
-        run: npm ci
+        run: corepack enable && pnpm install --frozen-lockfile
 
       - name: Generate the iOS project
         env:

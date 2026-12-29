@@ -40,7 +40,7 @@ React Native (Expo SDK 54) client for [Bulwark Webmail](https://github.com/bulwa
 ## Run locally
 
 ```bash
-npm install
+pnpm install
 npx expo start
 ```
 
